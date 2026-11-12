@@ -5,7 +5,8 @@ import requireAdminHybrid from '../../../../../src/lib/hybrid-auth'
 export async function GET(req: Request) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN', 'STORE_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { searchParams } = new URL(req.url)
     const category = searchParams.get('category')
@@ -21,20 +22,7 @@ export async function GET(req: Request) {
       include: {
         storeServices: {
           include: {
-            store: {
-              include: {
-                franchise: {
-                  select: {
-                    id: true,
-                    name: true,
-                    description: true,
-                    isActive: true,
-                    createdAt: true,
-                    updatedAt: true
-                  }
-                }
-              }
-            }
+            store: true
           }
         },
         _count: {
@@ -57,7 +45,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN', 'STORE_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const body = await req.json()
     const {
@@ -109,20 +98,7 @@ export async function POST(req: Request) {
         serviceCategory: true,
         storeServices: {
           include: {
-            store: {
-              include: {
-                franchise: {
-                  select: {
-                    id: true,
-                    name: true,
-                    description: true,
-                    isActive: true,
-                    createdAt: true,
-                    updatedAt: true
-                  }
-                }
-              }
-            }
+            store: true
           }
         },
         _count: {

@@ -5,7 +5,7 @@ import { OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { logActivity } from '@/lib/activity-logger'
 import { isOrderStatus } from '@/lib/orderStatus'
 import { computeOrderItems, computeOrderTotals, normalizeCurrencyCode } from '@/lib/order-totals'
-import { assertStoreInScope, getScope, scopeWhereForOrders } from '@/lib/scope'
+import { assertStoreInScope, isStoreScopeError, getScope, scopeWhereForOrders } from '@/lib/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -94,7 +94,14 @@ export async function GET(request: NextRequest) {
     }
     
     if (storeId) {
-      await assertStoreInScope(storeId, scope)
+      try {
+        await assertStoreInScope(storeId, scope)
+      } catch (scopeError) {
+        if (isStoreScopeError(scopeError)) {
+          return NextResponse.json({ error: scopeError.message }, { status: 403 })
+        }
+        throw scopeError
+      }
       andFilters.push({ storeId })
     }
     
@@ -118,16 +125,7 @@ export async function GET(request: NextRequest) {
                 phone: true
               }
             },
-            store: {
-              include: {
-                franchise: {
-                  select: {
-                    id: true,
-                    name: true
-                  }
-                }
-              }
-            },
+            store: true,
             address: true,
             items: {
               include: {
@@ -259,7 +257,14 @@ export async function POST(request: NextRequest) {
       if (!store) {
         return NextResponse.json({ error: 'Store not found' }, { status: 404 })
       }
-      await assertStoreInScope(storeId, scope)
+      try {
+        await assertStoreInScope(storeId, scope)
+      } catch (scopeError) {
+        if (isStoreScopeError(scopeError)) {
+          return NextResponse.json({ error: scopeError.message }, { status: 403 })
+        }
+        throw scopeError
+      }
 
       // Validate selected customer exists
       const user = await prisma.user.findUnique({
@@ -372,16 +377,7 @@ export async function POST(request: NextRequest) {
               phone: true
             }
           },
-          store: {
-            include: {
-              franchise: {
-                select: {
-                  id: true,
-                  name: true
-                }
-              }
-            }
-          },
+          store: true,
           address: true,
           items: {
             include: {
@@ -402,7 +398,6 @@ export async function POST(request: NextRequest) {
           totalAmount: order.totalAmount,
           storeId: order.storeId,
           storeName: order.store.name,
-          franchiseName: order.store.franchise.name,
           customerName: order.user ? `${order.user.firstName} ${order.user.lastName}` : 'Walk-in Customer'
         }
       })

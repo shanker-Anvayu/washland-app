@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import Image from 'next/image'
 import { useToast } from '@/components/ToastProvider'
+import PhoneOtp, { type OtpVerified } from '@/components/otp/PhoneOtp'
 
 export default function SignUpPage() {
   const [formData, setFormData] = useState({
@@ -19,6 +20,7 @@ export default function SignUpPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState(false)
+  const [otp, setOtp] = useState<OtpVerified | null>(null)
   const router = useRouter()
   const toast = useToast()
 
@@ -29,6 +31,11 @@ export default function SignUpPage() {
 
     if (formData.password !== formData.confirmPassword) {
       setError("Passwords do not match")
+      setIsLoading(false)
+      return
+    }
+    if (!otp) {
+      setError("Please verify your mobile number first")
       setIsLoading(false)
       return
     }
@@ -45,6 +52,7 @@ export default function SignUpPage() {
           email: formData.email,
           password: formData.password,
           phone: formData.phone,
+          otpToken: otp.token,
           referralCode: formData.referralCode
         })
       })
@@ -180,7 +188,7 @@ export default function SignUpPage() {
 
           <div style={{ marginBottom: "1rem" }}>
             <label htmlFor="phone" style={{ display: "block", fontSize: "0.875rem", fontWeight: "500", color: "#374151", marginBottom: "0.5rem" }}>
-              Phone Number (Optional)
+              Mobile Number
             </label>
             <input
               type="tel"
@@ -188,6 +196,7 @@ export default function SignUpPage() {
               name="phone"
               value={formData.phone}
               onChange={handleChange}
+              placeholder="10-digit mobile number"
               style={{
                 width: "100%",
                 padding: "0.75rem",
@@ -196,7 +205,9 @@ export default function SignUpPage() {
                 outline: "none",
                 boxSizing: "border-box"
               }}
+              required
             />
+            <PhoneOtp phone={formData.phone} purpose="SIGNUP" verified={otp} onVerified={setOtp} />
           </div>
 
           <div style={{ marginBottom: "1rem" }}>
@@ -283,7 +294,7 @@ export default function SignUpPage() {
 
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={isLoading || !otp}
             className="btn-primary"
             style={{
               width: "100%",

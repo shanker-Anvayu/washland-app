@@ -4,13 +4,15 @@ import requireAdminHybrid from '../../../../../src/lib/hybrid-auth'
 import { hashPassword } from '../../../../../src/lib/password'
 import { checkUserDuplicates, getDuplicateErrorMessage } from '../../../../../src/lib/user-validation'
 import { UserRole } from '@prisma/client'
+import { checkAdminPhoneEdit, PhoneConflictError } from '../../../../../src/lib/phone-accounts'
 import { logActivity } from '../../../../../src/lib/activity-logger'
 import { generateTempPassword, sendWelcomeEmail, generateResetToken } from '../../../../../src/lib/email'
 
 export async function GET(req: Request) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const stores = await prisma.store.findMany({
       include: { 
@@ -44,7 +46,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const body = await req.json()
     const { 
@@ -91,6 +94,8 @@ export async function POST(req: Request) {
       }
     })
     
+    const managerPhoneValue = await checkAdminPhoneEdit(prisma, { userId: admin?.id ?? null, phone: managerPhone })
+
     if (admin) {
       // Update existing user to STORE_ADMIN role and update details
       admin = await prisma.user.update({
@@ -99,7 +104,7 @@ export async function POST(req: Request) {
           role: UserRole.STORE_ADMIN,
           firstName: managerFirstName,
           lastName: managerLastName,
-          phone: managerPhone,
+          ...(managerPhoneValue !== undefined ? { phone: managerPhoneValue } : {}),
           isActive: true
         },
         select: {
@@ -132,7 +137,7 @@ export async function POST(req: Request) {
           password: hashedPassword,
           firstName: managerFirstName,
           lastName: managerLastName,
-          phone: managerPhone,
+          phone: managerPhoneValue || '',
           role: UserRole.STORE_ADMIN,
           isActive: true
         },
@@ -212,6 +217,7 @@ export async function POST(req: Request) {
       adminEmail: managerEmail
     })
   } catch (err) {
+    if (err instanceof PhoneConflictError) return NextResponse.json({ error: err.message, code: err.code, field: 'phone' }, { status: err.status })
     console.error('stores POST error', err)
     return NextResponse.json({ error: err instanceof Error ? err.message : 'failed' }, { status: 500 })
   }

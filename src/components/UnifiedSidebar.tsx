@@ -108,7 +108,8 @@ export default React.memo(function UnifiedSidebar({
           children: [
             { label: 'Referral Codes', href: '/washland/referrals', icon: <CodeIcon /> },
             { label: 'Loyalty Points', href: '/washland/loyalty', icon: <PointsIcon /> },
-            { label: 'Rewards Config', href: '/washland/loyalty/config', icon: <SettingsIcon /> }
+            { label: 'Rewards Config', href: '/washland/loyalty/config', icon: <SettingsIcon /> },
+            { label: 'Coupons', href: '/washland/coupons', icon: <CodeIcon /> }
           ]
         },
         {
@@ -148,6 +149,7 @@ export default React.memo(function UnifiedSidebar({
           children: [
             { label: 'All Orders', href: '/admin/orders', icon: <ListIcon /> },
             { label: 'Create Order', href: '/admin/orders/new', icon: <PlusIcon /> },
+            { label: 'New Walk-in Order', href: '/admin/orders/walk-in', icon: <PlusIcon /> },
             { label: 'Order History', href: '/admin/orders/history', icon: <HistoryIcon /> }
           ]
         },

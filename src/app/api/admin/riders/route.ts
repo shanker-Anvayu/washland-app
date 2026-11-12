@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminHybrid } from '@/lib/hybrid-auth'
 import { prisma } from '@/lib/prisma'
-import { assertStoreInScope, getScope } from '@/lib/scope'
+import { assertStoreInScope, isStoreScopeError, getScope } from '@/lib/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,25 +25,20 @@ export async function GET(request: NextRequest) {
     try {
       // Verify store exists
       const store = await prisma.store.findUnique({ 
-        where: { id: storeId },
-        include: {
-          franchise: {
-            select: {
-              id: true,
-              name: true,
-              description: true,
-              isActive: true,
-              createdAt: true,
-              updatedAt: true
-            }
-          }
-        }
+        where: { id: storeId }
       })
       
       if (!store) {
         return NextResponse.json({ error: 'Store not found' }, { status: 404 })
       }
-      await assertStoreInScope(storeId, scope)
+      try {
+        await assertStoreInScope(storeId, scope)
+      } catch (scopeError) {
+        if (isStoreScopeError(scopeError)) {
+          return NextResponse.json({ error: scopeError.message }, { status: 403 })
+        }
+        throw scopeError
+      }
 
       let isAvailableFilter: boolean | undefined
       if (isAvailableParam === 'true') {
@@ -90,7 +85,6 @@ export async function GET(request: NextRequest) {
         store: {
           id: store.id,
           name: store.name,
-          franchise: store.franchise.name
         }
       })
     } catch (dbError) {

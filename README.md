@@ -84,7 +84,8 @@ The application includes comprehensive models for:
 4. **Set up the database**
    ```bash
    npx prisma generate
-   npx prisma db push
+   npx prisma migrate deploy   # builds a LOCAL database from prisma/migrations
+   npx prisma db seed
    ```
 
 5. **Run the development server**
@@ -172,6 +173,7 @@ The app uses a custom design system with:
 3. **Set up production database**
    - PostgreSQL on your cloud provider
    - Update DATABASE_URL in production environment
+   - Apply schema changes with `npx prisma migrate deploy` only (never `db push`); see docs/MIGRATIONS.md
 
 4. **Configure environment variables**
    - Set all required environment variables in your deployment platform

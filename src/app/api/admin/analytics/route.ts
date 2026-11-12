@@ -5,7 +5,8 @@ import requireAdminHybrid from '../../../../../src/lib/hybrid-auth'
 export async function GET(req: Request) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { searchParams } = new URL(req.url)
     const type = searchParams.get('type') || 'overview'

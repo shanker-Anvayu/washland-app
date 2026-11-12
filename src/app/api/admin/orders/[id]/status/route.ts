@@ -5,6 +5,8 @@ import { logActivity } from "@/lib/activity-logger"
 import { processOrderCompletionRewards } from "@/lib/loyalty"
 import { recomputeOrderTotals } from "@/lib/order-totals"
 import { getScope, scopeWhereForOrders } from "@/lib/scope"
+import { releaseCouponForOrderInTx } from "@/lib/coupons"
+import { refundCancelledOrder } from "@/lib/payments/service"
 import {
   canTransition,
   isOrderStatus,
@@ -42,16 +44,7 @@ export async function POST(
         user: {
           select: { id: true, firstName: true, lastName: true },
         },
-        store: {
-          include: {
-            franchise: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
+        store: true,
       },
     })
 
@@ -79,57 +72,59 @@ export async function POST(
       })
     }
 
-    const updatedOrder = await prisma.order.update({
-      where: { id },
-      data: {
-        status: toStatus,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-          },
+    // Status change + coupon release are atomic; release is idempotent (only an ACTIVE use is released).
+    const updatedOrder = await prisma.$transaction(async (tx) => {
+      const result = await tx.order.update({
+        where: { id },
+        data: {
+          status: toStatus,
         },
-        store: {
-          include: {
-            franchise: {
-              select: {
-                id: true,
-                name: true,
-              },
+        include: {
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+          store: true,
+          address: true,
+          items: {
+            include: {
+              service: true,
+            },
+          },
+          pickupRider: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+          deliveryRider: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
             },
           },
         },
-        address: true,
-        items: {
-          include: {
-            service: true,
-          },
-        },
-        pickupRider: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-          },
-        },
-        deliveryRider: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-          },
-        },
-      },
+      })
+      if (result.status === "CANCELLED") {
+        await releaseCouponForOrderInTx(tx, result.id)
+      }
+      return result
     })
+    // Paid orders: request a FULL refund (stays pending until the gateway confirms it).
+    if (updatedOrder.status === "CANCELLED") {
+      await refundCancelledOrder(updatedOrder.id).catch((err) => console.error("refund after cancellation failed", err))
+    }
 
     await recomputeOrderTotals(updatedOrder.id)
 

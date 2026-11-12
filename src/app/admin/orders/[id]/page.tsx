@@ -1,11 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
 import StoreAdminLayout from "@/components/StoreAdminLayout"
 import { useToast } from "@/components/ToastProvider"
 import OrderTimeline from "@/components/orders/OrderTimeline"
+import OrderTotals from "@/components/orders/OrderTotals"
 import {
   getAllowedTransitions,
   statusLabel,
@@ -18,6 +19,11 @@ interface OrderDetail {
   status: OrderStatusValue
   paymentStatus: string
   totalAmount: number
+  // Saved monetary fields (Prisma Decimals arrive as strings)
+  subtotal?: number | string | null
+  discount?: number | string | null
+  tax?: number | string | null
+  couponRedemption?: { codeSnapshot: string; status: "ACTIVE" | "RELEASED"; discountAmount: number | string } | null
   createdAt: string
   updatedAt: string
   pickupDate?: string | null
@@ -171,10 +177,6 @@ export default function StoreAdminOrderDetailPage() {
     router.push("/")
   }
 
-  const subtotal = useMemo(() => {
-    if (!order) return 0
-    return order.items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0)
-  }, [order])
 
   const allowedStatuses = order ? getAllowedTransitions(order.status) : []
 
@@ -305,9 +307,7 @@ export default function StoreAdminOrderDetailPage() {
                   ))}
                 </tbody>
               </table>
-              <div style={{ textAlign: "right", marginTop: "0.75rem", fontWeight: 700 }}>
-                Total: INR {subtotal.toLocaleString("en-IN")}
-              </div>
+              <OrderTotals order={order} />
             </Panel>
           </>
         )}

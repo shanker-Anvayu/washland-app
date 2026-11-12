@@ -341,7 +341,7 @@ export default function InventoryConsole({
             <option value="">All Accessible Stores</option>
             {stores.map((store) => (
               <option key={store.id} value={store.id}>
-                {store.name} ({store.franchise.name})
+                {store.name}
               </option>
             ))}
           </select>

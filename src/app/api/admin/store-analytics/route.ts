@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminHybrid } from '@/lib/hybrid-auth'
 import { prisma } from '@/lib/prisma'
-import { assertStoreInScope, getScope } from '@/lib/scope'
+import { assertStoreInScope, isStoreScopeError, getScope } from '@/lib/scope'
 
 // GET /api/admin/store-analytics - Get analytics for a specific store
 export async function GET(request: NextRequest) {
@@ -21,7 +21,14 @@ export async function GET(request: NextRequest) {
         { status: 400 }
       )
     }
-    await assertStoreInScope(storeId, scope)
+    try {
+      await assertStoreInScope(storeId, scope)
+    } catch (scopeError) {
+      if (isStoreScopeError(scopeError)) {
+        return NextResponse.json({ error: scopeError.message }, { status: 403 })
+      }
+      throw scopeError
+    }
 
     try {
       // Get current date for calculations

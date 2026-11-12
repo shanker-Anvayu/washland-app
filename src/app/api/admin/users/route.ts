@@ -3,6 +3,7 @@ import { prisma } from '../../../../../src/lib/prisma'
 import requireAdminHybrid from '../../../../../src/lib/hybrid-auth'
 import { checkUserDuplicates, getDuplicateErrorMessage } from '../../../../../src/lib/user-validation'
 import { UserRole } from '@prisma/client'
+import { checkAdminPhoneEdit, PhoneConflictError } from '../../../../../src/lib/phone-accounts'
 
 const userResponseSelect = {
   id: true,
@@ -12,7 +13,6 @@ const userResponseSelect = {
   phone: true,
   role: true,
   isActive: true,
-  storeId: true,
   createdAt: true,
   updatedAt: true,
   managedStores: {
@@ -39,7 +39,8 @@ const userResponseSelect = {
 export async function GET(req: Request) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { searchParams } = new URL(req.url)
     const role = searchParams.get('role')
@@ -64,7 +65,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const body = await req.json()
     const { 
@@ -91,12 +93,14 @@ export async function POST(req: Request) {
       }, { status: 400 })
     }
 
+    const phoneValue = await checkAdminPhoneEdit(prisma, { userId: null, phone: phone ?? '' })
+
     // Create user
     const userData = {
       firstName,
       lastName,
       email,
-      phone: phone || '',
+      phone: phoneValue || '',
       role: role as UserRole,
       password: '', // User should set password via onboarding
       isActive: true
@@ -117,6 +121,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(user)
   } catch (err) {
+    if (err instanceof PhoneConflictError) return NextResponse.json({ error: err.message, code: err.code, field: 'phone' }, { status: err.status })
     console.error('users POST error', err)
     return NextResponse.json({ error: err instanceof Error ? err.message : 'failed' }, { status: 500 })
   }

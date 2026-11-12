@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server'
 import { prisma } from '../../../../../../src/lib/prisma'
 import requireAdminHybrid from '../../../../../../src/lib/hybrid-auth'
 import { UserRole } from '@prisma/client'
+import { checkAdminPhoneEdit, PhoneConflictError } from '../../../../../../src/lib/phone-accounts'
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { id } = await params
     
@@ -46,7 +48,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { id } = await params
     const body = await req.json()
@@ -104,6 +107,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         }
       })
       
+      const managerPhoneValue = managerPhone ? await checkAdminPhoneEdit(prisma, { userId: admin?.id ?? null, phone: managerPhone }) : undefined
+
       if (admin) {
         // Update existing user to be store admin if needed
         if (admin.role !== 'STORE_ADMIN') {
@@ -113,7 +118,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
               role: UserRole.STORE_ADMIN,
               firstName: managerFirstName,
               lastName: managerLastName,
-              phone: managerPhone || admin.phone
+              ...(managerPhoneValue !== undefined ? { phone: managerPhoneValue } : {})
             },
             select: {
               id: true,
@@ -130,7 +135,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
             password: '', // Manager should set password via onboarding
             firstName: managerFirstName,
             lastName: managerLastName,
-            phone: managerPhone || '',
+            phone: managerPhoneValue || '',
             role: UserRole.STORE_ADMIN,
             isActive: true
           },
@@ -170,6 +175,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     return NextResponse.json(updatedStore)
   } catch (err) {
+    if (err instanceof PhoneConflictError) return NextResponse.json({ error: err.message, code: err.code, field: 'phone' }, { status: err.status })
     console.error('store PUT error', err)
     return NextResponse.json({ error: err instanceof Error ? err.message : 'failed' }, { status: 500 })
   }
@@ -178,7 +184,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { id } = await params
 

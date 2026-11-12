@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
 import { useToast } from "@/components/ToastProvider"
+import { payWithRazorpay } from "@/lib/payments/client"
 
 type Subscription = {
   id: string
@@ -69,6 +70,19 @@ export default function CustomerSubscriptionsPage() {
       toast.error("Subscriptions", "Failed to load subscriptions")
     } finally {
       setLoading(false)
+    }
+  }
+
+  const paySubscription = async (id: string) => {
+    try {
+      setProcessingId(id)
+      const outcome = await payWithRazorpay("SUBSCRIPTION", id)
+      if (outcome.status === "paid") toast.success("Subscriptions", "Payment successful. Your plan is active.")
+      else if (outcome.status === "pending") toast.success("Subscriptions", outcome.message || "Payment is being confirmed.")
+      else toast.error("Subscriptions", outcome.message || "Payment not completed.")
+      await fetchSubscriptions()
+    } finally {
+      setProcessingId(null)
     }
   }
 
@@ -209,7 +223,24 @@ export default function CustomerSubscriptionsPage() {
                   )}
 
                   {canCancel && (
-                    <div style={{ marginTop: "0.9rem" }}>
+                    <div style={{ marginTop: "0.9rem", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      {subscription.status === "PAYMENT_PENDING" && (
+                        <button
+                          onClick={() => paySubscription(subscription.id)}
+                          disabled={processingId === subscription.id}
+                          style={{
+                            border: "none",
+                            backgroundColor: processingId === subscription.id ? "#93c5fd" : "#1e40af",
+                            color: "white",
+                            borderRadius: "0.45rem",
+                            padding: "0.55rem 0.85rem",
+                            cursor: processingId === subscription.id ? "not-allowed" : "pointer",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {processingId === subscription.id ? "Processing..." : "Pay now"}
+                        </button>
+                      )}
                       <button
                         onClick={() => cancelSubscription(subscription.id)}
                         disabled={processingId === subscription.id}

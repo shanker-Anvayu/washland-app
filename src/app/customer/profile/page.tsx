@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from 'react'
+import PhoneOtp, { type OtpVerified } from '@/components/otp/PhoneOtp'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
@@ -27,6 +28,12 @@ export default function CustomerProfilePage() {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [phone, setPhone] = useState('')
+  const [savedPhone, setSavedPhone] = useState('')
+  const [phoneOtp, setPhoneOtp] = useState<OtpVerified | null>(null)
+  const [savedVerified, setSavedVerified] = useState(false)
+  const phoneChanged = phone.trim() !== '' && phone.trim() !== savedPhone
+  // A saved number that was never OTP-verified can be verified in place (optional; name edits still save).
+  const showPhoneOtp = phoneChanged || (phone.trim() !== '' && !savedVerified)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -62,6 +69,8 @@ export default function CustomerProfilePage() {
         setFirstName(data.profile.firstName)
         setLastName(data.profile.lastName)
         setPhone(data.profile.phone || '')
+      setSavedPhone(data.profile.phone || '')
+      setSavedVerified(Boolean(data.profile.verifiedPhone))
       } else {
         toast.error('Error', 'Failed to fetch profile')
       }
@@ -75,6 +84,10 @@ export default function CustomerProfilePage() {
 
   const updateProfile = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (phoneChanged && !phoneOtp) {
+      toast.error('Verify mobile number', 'Please verify the new mobile number with the code we send to it.')
+      return
+    }
     setSaving(true)
 
     try {
@@ -90,13 +103,18 @@ export default function CustomerProfilePage() {
         body: JSON.stringify({
           firstName,
           lastName,
-          phone
+          phone,
+          phoneOtpToken: showPhoneOtp ? phoneOtp?.token : undefined
         })
       })
 
       if (response.ok) {
         const data = await response.json()
         setProfile(data.profile)
+        setPhone(data.profile.phone || '')
+        setSavedPhone(data.profile.phone || '')
+        setSavedVerified(Boolean(data.profile.verifiedPhone))
+        setPhoneOtp(null)
         toast.success('Success', 'Profile updated successfully')
       } else {
         const errorData = await response.json()
@@ -325,6 +343,7 @@ export default function CustomerProfilePage() {
                     fontSize: '0.875rem'
                   }}
                 />
+                {showPhoneOtp && <PhoneOtp phone={phone} purpose="PHONE_CHANGE" verified={phoneOtp} onVerified={setPhoneOtp} sendLabel={phoneChanged ? "Verify new number" : "Verify this number"} />}
               </div>
 
               <button

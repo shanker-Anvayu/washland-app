@@ -1,10 +1,11 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
 import DashboardLayout from "@/components/DashboardLayout"
 import OrderTimeline from "@/components/orders/OrderTimeline"
+import OrderTotals from "@/components/orders/OrderTotals"
 import { ORDER_STATUS_SEQUENCE, statusLabel, type OrderStatusValue } from "@/lib/orderStatus"
 
 interface OrderDetail {
@@ -13,6 +14,10 @@ interface OrderDetail {
   status: OrderStatusValue
   paymentStatus: string
   totalAmount: number
+  subtotal?: number | string | null
+  discount?: number | string | null
+  tax?: number | string | null
+  couponRedemption?: { codeSnapshot: string; status: "ACTIVE" | "RELEASED" } | null
   createdAt: string
   updatedAt: string
   pickupDate?: string | null
@@ -168,10 +173,6 @@ export default function WashlandOrderDetailPage() {
     router.push("/")
   }
 
-  const itemSubtotal = useMemo(() => {
-    if (!order) return 0
-    return order.items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0)
-  }, [order])
 
   if (!ready) return null
 
@@ -291,9 +292,7 @@ export default function WashlandOrderDetailPage() {
                   ))}
                 </tbody>
               </table>
-              <div style={{ marginTop: "0.75rem", textAlign: "right", fontWeight: 700 }}>
-                Total: INR {itemSubtotal.toLocaleString("en-IN")}
-              </div>
+              <OrderTotals order={order} />
             </Panel>
 
             <Panel title="Audit Trail">

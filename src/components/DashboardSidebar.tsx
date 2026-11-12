@@ -106,7 +106,8 @@ export default function DashboardSidebar({
           children: [
             { label: 'Referral Codes', href: '/washland/referrals', icon: <CodeIcon /> },
             { label: 'Loyalty Points', href: '/washland/loyalty', icon: <PointsIcon /> },
-            { label: 'Rewards Config', href: '/washland/loyalty/config', icon: <SettingsIcon /> }
+            { label: 'Rewards Config', href: '/washland/loyalty/config', icon: <SettingsIcon /> },
+            { label: 'Coupons', href: '/washland/coupons', icon: <CodeIcon /> }
           ]
         },
         {

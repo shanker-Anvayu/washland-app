@@ -74,20 +74,38 @@ export function scopeWhereForOrders(scope: TenantScope): Prisma.OrderWhereInput 
   return { id: "__forbidden__" }
 }
 
+/** Thrown when a user tries to act on a store outside their scope. Callers map it to HTTP 403. */
+export class StoreScopeError extends Error {
+  readonly status = 403
+  constructor(message = "Store is outside your scope") {
+    super(message)
+    this.name = "StoreScopeError"
+  }
+}
+
+export function isStoreScopeError(error: unknown): error is StoreScopeError {
+  return error instanceof StoreScopeError
+}
+
 export async function assertStoreInScope(storeId: string, scope: TenantScope) {
   if (scope.role === UserRole.SUPER_ADMIN) {
     return
   }
 
+  if (!storeId) {
+    throw new StoreScopeError()
+  }
+
+  // Combine with AND: spreading scopeWhereForStores() next to `id` would let its own
+  // `id` filter overwrite the requested storeId and accept any in-scope store.
   const store = await prisma.store.findFirst({
     where: {
-      id: storeId,
-      ...scopeWhereForStores(scope),
+      AND: [{ id: storeId }, scopeWhereForStores(scope)],
     },
     select: { id: true },
   })
 
   if (!store) {
-    throw new Error("Store is outside your scope")
+    throw new StoreScopeError()
   }
 }

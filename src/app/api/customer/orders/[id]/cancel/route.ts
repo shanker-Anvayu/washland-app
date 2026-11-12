@@ -3,6 +3,8 @@ import { requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { logActivity } from "@/lib/activity-logger"
 import { recomputeOrderTotals } from "@/lib/order-totals"
+import { releaseCouponForOrderInTx } from "@/lib/coupons"
+import { refundCancelledOrder } from "@/lib/payments/service"
 
 const CUSTOMER_CANCELABLE_STATUSES = ["PAYMENT_PENDING", "CONFIRMED"] as const
 
@@ -60,35 +62,46 @@ export async function POST(
       )
     }
 
-    const updated = await prisma.order.update({
-      where: { id: order.id },
-      data: { status: "CANCELLED" },
-      include: {
-        items: {
-          include: {
-            service: true,
+    // Status change + coupon release are atomic; release is idempotent (only an ACTIVE use is released).
+    const updated = await prisma.$transaction(async (tx) => {
+      const result = await tx.order.update({
+        where: { id: order.id },
+        data: { status: "CANCELLED" },
+        include: {
+          items: {
+            include: {
+              service: true,
+            },
+          },
+          store: true,
+          address: true,
+          pickupRider: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              phone: true,
+            },
+          },
+          deliveryRider: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              phone: true,
+            },
           },
         },
-        store: true,
-        address: true,
-        pickupRider: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            phone: true,
-          },
-        },
-        deliveryRider: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            phone: true,
-          },
-        },
-      },
+      })
+      if (result.status === "CANCELLED") {
+        await releaseCouponForOrderInTx(tx, result.id)
+      }
+      return result
     })
+    // Paid orders: request a FULL refund (stays pending until the gateway confirms it).
+    if (updated.status === "CANCELLED") {
+      await refundCancelledOrder(updated.id).catch((err) => console.error("refund after cancellation failed", err))
+    }
 
     await recomputeOrderTotals(updated.id)
 

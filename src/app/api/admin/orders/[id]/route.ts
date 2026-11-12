@@ -7,6 +7,8 @@ import { processOrderCompletionRewards } from '@/lib/loyalty'
 import { canTransition, isOrderStatus, type OrderStatusValue } from '@/lib/orderStatus'
 import { recomputeOrderTotals } from '@/lib/order-totals'
 import { getScope, scopeWhereForOrders } from '@/lib/scope'
+import { releaseCouponForOrderInTx } from '@/lib/coupons'
+import { refundCancelledOrder } from '@/lib/payments/service'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -33,21 +35,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
               phone: true
             }
           },
-          store: {
-            include: {
-              franchise: {
-                select: {
-                  id: true,
-                  name: true
-                }
-              }
-            }
-          },
+          store: true,
           address: true,
           items: {
             include: {
               service: true
             }
+          },
+          couponRedemption: {
+            select: { codeSnapshot: true, status: true, discountAmount: true }
           },
           pickupRider: {
             select: {
@@ -203,55 +199,57 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         updateData.deliveryRiderId = deliveryRiderId || null
       }
 
-      const updatedOrder = await prisma.order.update({
-        where: { id },
-        data: updateData,
-        include: {
-          user: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phone: true
-            }
-          },
-          store: {
-            include: {
-              franchise: {
-                select: {
-                  id: true,
-                  name: true
-                }
+      // Status change + coupon release are atomic; release is idempotent (only an ACTIVE use is released).
+      const updatedOrder = await prisma.$transaction(async (tx) => {
+        const result = await tx.order.update({
+          where: { id },
+          data: updateData,
+          include: {
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phone: true
+              }
+            },
+            store: true,
+            address: true,
+            items: {
+              include: {
+                service: true
+              }
+            },
+            pickupRider: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phone: true
+              }
+            },
+            deliveryRider: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phone: true
               }
             }
-          },
-          address: true,
-          items: {
-            include: {
-              service: true
-            }
-          },
-          pickupRider: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phone: true
-            }
-          },
-          deliveryRider: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phone: true
-            }
           }
+        })
+        if (result.status === 'CANCELLED') {
+          await releaseCouponForOrderInTx(tx, result.id)
         }
+        return result
       })
+      // Paid orders: request a FULL refund (stays pending until the gateway confirms it).
+      if (updatedOrder.status === 'CANCELLED') {
+        await refundCancelledOrder(updatedOrder.id).catch((err) => console.error('refund after cancellation failed', err))
+      }
 
       // Keep normalized monetary fields synced on every update path.
       await recomputeOrderTotals(updatedOrder.id)
@@ -268,7 +266,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             amount: updatedOrder.totalAmount,
             storeId: updatedOrder.storeId,
             storeName: updatedOrder.store.name,
-            franchiseName: updatedOrder.store.franchise.name,
             customerName: updatedOrder.user ? `${updatedOrder.user.firstName} ${updatedOrder.user.lastName}` : 'Walk-in Customer'
           }
         })
@@ -290,7 +287,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             totalAmount: updatedOrder.totalAmount,
             storeId: updatedOrder.storeId,
             storeName: updatedOrder.store.name,
-            franchiseName: updatedOrder.store.franchise.name
           }
         })
       }
@@ -347,6 +343,14 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       if (!['PENDING', 'CANCELLED'].includes(existingOrder.status)) {
         return NextResponse.json({
           error: 'Can only delete pending or cancelled orders. Update status to CANCELLED first if needed.'
+        }, { status: 400 })
+      }
+
+      // Payment history must be kept for accounting/refunds.
+      const paymentCount = await prisma.payment.count({ where: { orderId: id } })
+      if (paymentCount > 0) {
+        return NextResponse.json({
+          error: 'Cannot delete an order that has payment records. Cancel it instead.'
         }, { status: 400 })
       }
 

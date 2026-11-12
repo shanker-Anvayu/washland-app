@@ -3,6 +3,7 @@
 import { CSSProperties, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
+import { payWithRazorpay } from "@/lib/payments/client"
 
 type CartService = {
   id: string
@@ -57,6 +58,11 @@ export default function CustomerCartPage() {
   const [error, setError] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState("")
   const [userName, setUserName] = useState("")
+  // Coupon (preview only; the server re-validates and calculates the discount at checkout)
+  const [couponInput, setCouponInput] = useState("")
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number; total: number } | null>(null)
+  const [couponMessage, setCouponMessage] = useState<string | null>(null)
+  const [applyingCoupon, setApplyingCoupon] = useState(false)
 
   useEffect(() => {
     setUserEmail(localStorage.getItem("userEmail") || "")
@@ -189,6 +195,42 @@ export default function CustomerCartPage() {
     return generated
   }
 
+  // A previewed discount is only valid for the cart it was calculated on.
+  useEffect(() => {
+    setAppliedCoupon(null)
+  }, [cart?.subtotal])
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim()
+    if (!code) return
+    setApplyingCoupon(true)
+    setCouponMessage(null)
+    try {
+      const response = await fetch("/api/customer/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.valid) {
+        setAppliedCoupon(null)
+        setCouponMessage(data.error || "Coupon could not be applied")
+        return
+      }
+      setAppliedCoupon({ code: data.coupon.code, discount: data.discount, total: data.total })
+      setCouponInput(data.coupon.code)
+    } catch {
+      setCouponMessage("Coupon could not be applied")
+    } finally {
+      setApplyingCoupon(false)
+    }
+  }
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null)
+    setCouponMessage(null)
+  }
+
   const handleCheckout = async () => {
     if (!cart || !selectedAddressId) {
       setError("Please select an address before checkout")
@@ -208,6 +250,8 @@ export default function CustomerCartPage() {
         body: JSON.stringify({
           idempotencyKey,
           addressId: selectedAddressId,
+          // Only the code is sent; the discount is calculated on the server.
+          ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
         }),
       })
 
@@ -217,6 +261,13 @@ export default function CustomerCartPage() {
           setError("Please sign in again to checkout.")
           return
         }
+        if (data.couponError) {
+          // Coupon became invalid (expired / limit reached). Nothing was charged or created.
+          setAppliedCoupon(null)
+          setCouponMessage(data.error || "Coupon is no longer valid")
+          setError(`${data.error || "Coupon is no longer valid"} Remove it or try another code, then checkout again.`)
+          return
+        }
         setError(data.error || "Checkout failed")
         return
       }
@@ -224,6 +275,16 @@ export default function CustomerCartPage() {
       const storageKey = getCheckoutStorageKey()
       if (storageKey) {
         localStorage.removeItem(storageKey)
+      }
+
+      // Online payment (skipped for zero-value orders, which are confirmed immediately).
+      if (data.paymentRequired && data.orderId) {
+        const outcome = await payWithRazorpay("ORDER", data.orderId)
+        if (outcome.status !== "paid") {
+          // Order is saved; the customer can retry from the order page ("Pay now").
+          window.location.href = `/customer/orders/${data.orderId}?payment=${outcome.status}`
+          return
+        }
       }
 
       window.location.href = "/customer/orders/current"
@@ -335,9 +396,60 @@ export default function CustomerCartPage() {
               )}
             </div>
 
-            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem" }}>
+              <label htmlFor="cart-coupon" style={{ display: "block", fontWeight: 600, color: "#111827", marginBottom: "0.5rem" }}>
+                Coupon code
+              </label>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <input
+                  id="cart-coupon"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  disabled={Boolean(appliedCoupon) || applyingCoupon}
+                  placeholder="Enter code"
+                  autoComplete="off"
+                  style={{ flex: "1 1 180px", padding: "0.55rem 0.7rem", border: "1px solid #d1d5db", borderRadius: "0.5rem", textTransform: "uppercase" }}
+                />
+                {appliedCoupon ? (
+                  <button type="button" onClick={handleRemoveCoupon} style={{ border: "1px solid #d1d5db", background: "white", borderRadius: "0.5rem", padding: "0.55rem 1rem", cursor: "pointer" }}>
+                    Remove
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleApplyCoupon}
+                    disabled={!couponInput.trim() || applyingCoupon || !cart || cart.items.length === 0}
+                    style={{ border: "none", background: "#1e40af", color: "white", borderRadius: "0.5rem", padding: "0.55rem 1rem", fontWeight: 600, cursor: "pointer", opacity: !couponInput.trim() || applyingCoupon ? 0.6 : 1 }}
+                  >
+                    {applyingCoupon ? "Checking…" : "Apply"}
+                  </button>
+                )}
+              </div>
+              {appliedCoupon && (
+                <p role="status" style={{ color: "#065f46", fontSize: "0.85rem", margin: "0.5rem 0 0" }}>
+                  {appliedCoupon.code} applied: you save {currencySymbol} {appliedCoupon.discount.toFixed(2)}. Final amount is confirmed at checkout.
+                </p>
+              )}
+              {couponMessage && !appliedCoupon && (
+                <p role="alert" style={{ color: "#b91c1c", fontSize: "0.85rem", margin: "0.5rem 0 0" }}>
+                  {couponMessage}
+                </p>
+              )}
+            </div>
+
+            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
               <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#111827" }}>
                 Subtotal: {currencySymbol} {(cart?.subtotal || 0).toFixed(2)}
+                {appliedCoupon && (
+                  <>
+                    <div style={{ fontSize: "0.95rem", fontWeight: 500, color: "#065f46" }}>
+                      Coupon ({appliedCoupon.code}): -{currencySymbol} {appliedCoupon.discount.toFixed(2)}
+                    </div>
+                    <div>
+                      Total: {currencySymbol} {appliedCoupon.total.toFixed(2)}
+                    </div>
+                  </>
+                )}
               </div>
               <button
                 disabled={!canContinue}

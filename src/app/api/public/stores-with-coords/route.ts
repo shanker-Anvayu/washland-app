@@ -49,11 +49,6 @@ export async function GET() {
         zipCode: true,
         phone: true,
         email: true,
-        franchise: {
-          select: {
-            name: true
-          }
-        }
       }
     })
 

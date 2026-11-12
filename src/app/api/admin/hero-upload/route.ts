@@ -7,8 +7,9 @@ import { randomUUID } from 'crypto'
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    const auth = await requireAdminHybrid(req, ['SUPER_ADMIN', 'STORE_ADMIN']) // same roles as /api/hero-content
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const form = await req.formData()
     const file = form.get('file') as File

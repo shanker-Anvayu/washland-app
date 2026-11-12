@@ -73,6 +73,11 @@ enum ActivityType {
   SUBSCRIPTION_CREATED
   REFERRAL_REWARDED
   RIDER_STATUS_UPDATE
+  COUPON_CREATED
+  COUPON_UPDATED
+  COUPON_ACTIVATED
+  COUPON_DEACTIVATED
+  COUPON_DELETED
 }
 
 model Activity {
@@ -94,6 +99,8 @@ model User {
   firstName     String
   lastName      String
   phone         String?
+  verifiedPhone   String?   @unique // E.164, set ONLY after server-side OTP verification
+  phoneVerifiedAt DateTime?
   role          UserRole  @default(CUSTOMER)
   isActive      Boolean   @default(true)
   isAvailable   Boolean   @default(true)
@@ -124,6 +131,10 @@ model User {
 
   activities         Activity[]
   passwordResetTokens PasswordResetToken[]
+
+  couponsCreated    Coupon[]           @relation("CouponCreatedBy")
+  couponRedemptions CouponRedemption[]
+  payments          Payment[]
 
   @@map("users")
 }
@@ -279,6 +290,7 @@ model Subscription {
   endAt       DateTime?
   renewAt     DateTime?
   autoRenew   Boolean            @default(true)
+  payments    Payment[]
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 
@@ -358,6 +370,8 @@ model Order {
   updatedAt       DateTime      @updatedAt
 
   items           OrderItem[]
+  couponRedemption CouponRedemption?
+  payments        Payment[]
 
   @@unique([userId, idempotencyKey])
   @@map("orders")
@@ -508,6 +522,7 @@ model WalletTransaction {
   amount     Decimal       // Changed from Decimal for SQLite compatibility
   source     String?     // e.g., "REFERRAL_CREDIT", "ORDER_PAYMENT", "REFUND"
   metadata   Json?     // Changed from Json for SQLite compatibility
+  payments   Payment[]
   createdAt  DateTime    @default(now())
 
   @@map("wallet_transactions")
@@ -572,4 +587,208 @@ model InventoryMovement {
   @@index([inventoryItemId, createdAt])
   @@index([storeId, createdAt])
   @@map("inventory_movements")
+}
+
+// ---------------------------------------------------------------------------
+// Coupons (managed by SUPER_ADMIN only). Discounts are always computed server-side.
+// ---------------------------------------------------------------------------
+
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+enum CouponChannel {
+  ONLINE
+  WALK_IN
+}
+
+enum CouponRedemptionStatus {
+  ACTIVE
+  RELEASED
+}
+
+model Coupon {
+  id               String             @id @default(cuid())
+  code             String             @unique // stored UPPERCASE
+  description      String?
+  discountType     CouponDiscountType
+  value            Decimal // percentage (0-100] or fixed INR amount
+  maxDiscount      Decimal? // cap for PERCENTAGE coupons
+  minOrderValue    Decimal? // minimum order subtotal
+  startsAt         DateTime?
+  expiresAt        DateTime?
+  totalLimit       Int? // null = unlimited
+  perCustomerLimit Int? // null = unlimited
+  allowOnline      Boolean            @default(true)
+  allowWalkIn      Boolean            @default(true)
+  isActive         Boolean            @default(true)
+  deletedAt        DateTime? // soft delete once redeemed
+  createdById      String
+  createdBy        User               @relation("CouponCreatedBy", fields: [createdById], references: [id])
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  redemptions CouponRedemption[]
+
+  @@index([isActive, deletedAt])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id             String                 @id @default(cuid())
+  couponId       String
+  coupon         Coupon                 @relation(fields: [couponId], references: [id])
+  userId         String
+  user           User                   @relation(fields: [userId], references: [id])
+  orderId        String                 @unique // one coupon per order
+  order          Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  codeSnapshot   String
+  discountAmount Decimal
+  channel        CouponChannel
+  status         CouponRedemptionStatus @default(ACTIVE)
+  createdAt      DateTime               @default(now())
+  releasedAt     DateTime?
+
+  @@index([couponId, status])
+  @@index([couponId, userId, status])
+  @@map("coupon_redemptions")
+}
+
+// ---------------------------------------------------------------------------
+// Online payments (Razorpay). Amounts are integer paise, always taken from the DB.
+// ---------------------------------------------------------------------------
+
+enum PaymentPurpose {
+  ORDER
+  WALLET_TOPUP
+  SUBSCRIPTION
+}
+
+enum PaymentRecordStatus {
+  CREATED // gateway order created, awaiting payment
+  AUTHORIZED // authorised, awaiting capture
+  CAPTURED // money received
+  FAILED // latest attempt failed (the gateway order can still be retried)
+  REFUND_PENDING // full refund requested, awaiting gateway confirmation
+  REFUNDED // gateway confirmed the refund
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+model Payment {
+  id                  String              @id @default(cuid())
+  purpose             PaymentPurpose
+  userId              String
+  user                User                @relation(fields: [userId], references: [id])
+  orderId             String?
+  order               Order?              @relation(fields: [orderId], references: [id])
+  walletTransactionId String?
+  walletTransaction   WalletTransaction?  @relation(fields: [walletTransactionId], references: [id])
+  subscriptionId      String?
+  subscription        Subscription?       @relation(fields: [subscriptionId], references: [id])
+  provider            String              @default("razorpay") // "razorpay" | "mock"
+  providerOrderId     String              @unique
+  providerPaymentId   String?             @unique
+  amount              Int // paise
+  currency            String              @default("INR")
+  status              PaymentRecordStatus @default(CREATED)
+  failureReason       String?
+  isDuplicate         Boolean             @default(false) // a second successful payment for an already-paid target
+  capturedAt          DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  refund Refund?
+
+  @@index([orderId])
+  @@index([walletTransactionId])
+  @@index([subscriptionId])
+  @@index([userId, createdAt])
+  @@map("payments")
+}
+
+model Refund {
+  id               String       @id @default(cuid())
+  paymentId        String       @unique // full refunds only: at most one refund per payment
+  payment          Payment      @relation(fields: [paymentId], references: [id])
+  providerRefundId String?      @unique
+  amount           Int // paise
+  status           RefundStatus @default(PENDING)
+  reason           String?
+  failureReason    String?
+  processedAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@map("refunds")
+}
+
+model PaymentWebhookEvent {
+  id          String    @id @default(cuid())
+  provider    String    @default("razorpay")
+  eventId     String    @unique // x-razorpay-event-id (idempotency key)
+  event       String
+  payload     Json
+  status      String    @default("RECEIVED") // RECEIVED | PROCESSED | IGNORED | FAILED
+  error       String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@map("payment_webhook_events")
+}
+
+// ---------------------------------------------------------------------------
+// SMS OTP (MSG91). No plaintext OTPs are stored (MSG91 verifies codes; the dev-only
+// mock stores a salted hash). Verification produces a one-time, purpose-bound token.
+// ---------------------------------------------------------------------------
+
+enum OtpPurpose {
+  SIGNUP
+  LOGIN
+  PHONE_CHANGE
+  WALK_IN
+}
+
+model OtpChallenge {
+  id                String     @id @default(cuid())
+  phone             String // E.164
+  purpose           OtpPurpose
+  provider          String // "msg91" | "mock"
+  providerRequestId String?
+  suppressed        Boolean    @default(false) // no SMS sent (e.g. LOGIN for unknown number); can never verify
+  codeHash          String? // mock provider only
+  userId            String? // PHONE_CHANGE: the signed-in customer
+  employeeId        String? // WALK_IN: the signed-in staff member
+  storeId           String? // WALK_IN: the selected store
+  ip                String?
+  expiresAt         DateTime
+  attempts          Int        @default(0)
+  maxAttempts       Int
+  resendCount       Int        @default(0)
+  lastSentAt        DateTime
+  verifiedAt        DateTime?
+  tokenHash         String?    @unique // hash of the one-time verification token
+  tokenExpiresAt    DateTime?
+  consumedAt        DateTime?
+  createdAt         DateTime   @default(now())
+
+  @@index([phone, purpose, createdAt])
+  @@map("otp_challenges")
+}
+
+model OtpSendLog {
+  id        String     @id @default(cuid())
+  phone     String
+  ip        String
+  purpose   OtpPurpose
+  createdAt DateTime   @default(now())
+
+  @@index([phone, createdAt])
+  @@index([ip, createdAt])
+  @@map("otp_send_logs")
 }

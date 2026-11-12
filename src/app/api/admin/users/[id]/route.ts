@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '../../../../../../src/lib/prisma'
 import requireAdminHybrid from '../../../../../../src/lib/hybrid-auth'
-import { UserRole } from '@prisma/client'
+import { Prisma, UserRole } from '@prisma/client'
+import { checkAdminPhoneEdit, PhoneConflictError } from '../../../../../../src/lib/phone-accounts'
 
 const userResponseSelect = {
   id: true,
@@ -11,7 +12,6 @@ const userResponseSelect = {
   phone: true,
   role: true,
   isActive: true,
-  storeId: true,
   createdAt: true,
   updatedAt: true,
   managedStores: {
@@ -38,7 +38,8 @@ const userResponseSelect = {
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { id } = await params
     
@@ -61,7 +62,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { id } = await params
     const body = await req.json()
@@ -101,6 +103,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       }
     }
 
+    // Verified (OTP) numbers can't be changed or cleared here; no number may collide with another account.
+    const phoneValue = await checkAdminPhoneEdit(prisma, { userId: id, phone })
+
     const updateData: {
       firstName?: string;
       lastName?: string;
@@ -114,7 +119,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (firstName !== undefined) updateData.firstName = firstName
     if (lastName !== undefined) updateData.lastName = lastName
     if (email !== undefined) updateData.email = email
-    if (phone !== undefined) updateData.phone = phone
+    if (phoneValue !== undefined) updateData.phone = phoneValue
     if (role !== undefined) updateData.role = role as UserRole
     if (isActive !== undefined) updateData.isActive = isActive
 
@@ -136,6 +141,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     return NextResponse.json(updatedUser)
   } catch (err) {
+    if (err instanceof PhoneConflictError) return NextResponse.json({ error: err.message, code: err.code, field: 'phone' }, { status: err.status })
     console.error('user PUT error', err)
     return NextResponse.json({ error: err instanceof Error ? err.message : 'failed' }, { status: 500 })
   }
@@ -144,7 +150,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
+    if (auth instanceof NextResponse) return auth
 
     const { id } = await params
     const body = await req.json()
@@ -183,35 +190,42 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    // Super admin only. Return ANY auth failure (401 unauthenticated, 403 wrong role) —
+    // previously only 401 was returned, so a signed-in store admin fell through.
     const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
-    if (auth instanceof NextResponse && auth.status === 401) return auth
+    if (auth instanceof NextResponse) return auth
 
     const { id } = await params
 
-    // Check if user exists
+    // Check if user exists (single-store schema: no franchise relations)
     const existingUser = await prisma.user.findUnique({
       where: { id },
       select: {
         id: true,
         role: true,
-        managedFranchises: {
-          select: {
-            id: true,
-            name: true,
-            description: true,
-            isActive: true,
-            createdAt: true,
-            updatedAt: true
-          }
-        },
         managedStores: {
           select: {
             id: true
           }
         },
+        wallet: { select: { id: true } },
+        referralReceived: { select: { id: true } },
         _count: {
           select: {
-            orders: true
+            orders: true,
+            pickupOrders: true,
+            deliveryOrders: true,
+            addresses: true,
+            carts: true,
+            subscriptions: true,
+            referralsSent: true,
+            loyaltyPoints: true,
+            inventoryItemsCreated: true,
+            inventoryMovements: true,
+            activities: true,
+            couponsCreated: true,
+            couponRedemptions: true,
+            payments: true
           }
         }
       }
@@ -235,23 +249,48 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       }, { status: 400 })
     }
 
-    // Check if user manages franchises
-    if (existingUser.managedFranchises.length > 0) {
-      return NextResponse.json({ 
-        error: 'Cannot delete user who manages franchises. Please assign a new admin first.' 
-      }, { status: 400 })
-    }
-
     // Check if user manages stores
     if (existingUser.managedStores.length > 0) {
-      return NextResponse.json({ 
-        error: 'Cannot delete user who manages stores. Please assign a new manager first.' 
+      return NextResponse.json({
+        error: 'Cannot delete user who manages stores. Please assign a new manager first.'
       }, { status: 400 })
     }
 
-    await prisma.user.delete({
-      where: { id }
-    })
+    // Other records that reference this user without ON DELETE CASCADE. Deleting would
+    // fail on a foreign key, and we never cascade-delete business data — block instead.
+    const counts = existingUser._count
+    const blockers: string[] = []
+    if (counts.pickupOrders + counts.deliveryOrders > 0) blockers.push('rider order assignments')
+    if (counts.addresses > 0) blockers.push('addresses')
+    if (counts.carts > 0) blockers.push('carts')
+    if (counts.subscriptions > 0) blockers.push('subscriptions')
+    if (existingUser.wallet) blockers.push('a wallet')
+    if (counts.loyaltyPoints > 0) blockers.push('loyalty points')
+    if (counts.referralsSent > 0 || existingUser.referralReceived) blockers.push('referrals')
+    if (counts.inventoryItemsCreated + counts.inventoryMovements > 0) blockers.push('inventory records')
+    if (counts.activities > 0) blockers.push('activity history')
+    if (counts.couponRedemptions > 0) blockers.push('coupon redemptions')
+    if (counts.couponsCreated > 0) blockers.push('coupons they created')
+    if (counts.payments > 0) blockers.push('payment records')
+    if (blockers.length > 0) {
+      return NextResponse.json({
+        error: `Cannot delete user with existing ${blockers.join(', ')}. Deactivate the user instead.`
+      }, { status: 400 })
+    }
+
+    try {
+      await prisma.user.delete({
+        where: { id }
+      })
+    } catch (deleteError) {
+      // A related record created after the checks above (foreign key violation).
+      if (deleteError instanceof Prisma.PrismaClientKnownRequestError && deleteError.code === 'P2003') {
+        return NextResponse.json({
+          error: 'Cannot delete user because other records still reference them. Deactivate the user instead.'
+        }, { status: 409 })
+      }
+      throw deleteError
+    }
 
     return NextResponse.json({ success: true, message: 'User deleted successfully' })
   } catch (err) {

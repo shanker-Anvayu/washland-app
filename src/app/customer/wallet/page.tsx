@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useToast } from '@/components/ToastProvider'
+import { payWithRazorpay } from '@/lib/payments/client'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
 
 interface WalletTransaction {
@@ -76,8 +77,16 @@ export default function CustomerWalletPage() {
         throw new Error(payload?.error || 'Failed to create top-up request')
       }
 
-      toast.success('Top-up Requested', payload.message || 'Payment integration pending')
-      setAmount('')
+      // Pay for the pending top-up. The balance is credited only after the payment is verified.
+      const outcome = await payWithRazorpay('WALLET_TOPUP', payload.topup.topupId)
+      if (outcome.status === 'paid') {
+        toast.success('Wallet Topped Up', `₹${Number(payload.topup.amount).toFixed(2)} added to your wallet`)
+        setAmount('')
+      } else if (outcome.status === 'pending') {
+        toast.success('Payment Processing', outcome.message || 'Your wallet will be credited once the payment is confirmed')
+      } else {
+        toast.error('Payment Not Completed', outcome.message || 'Your wallet was not charged or credited')
+      }
       await loadWallet()
     } catch (error) {
       toast.error('Error', error instanceof Error ? error.message : 'Failed to request top-up')

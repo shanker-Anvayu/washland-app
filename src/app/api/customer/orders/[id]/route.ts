@@ -25,17 +25,11 @@ export async function GET(
             service: true,
           },
         },
-        store: {
-          include: {
-            franchise: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
+        store: true,
         address: true,
+        couponRedemption: {
+          select: { codeSnapshot: true, status: true },
+        },
         pickupRider: {
           select: {
             id: true,

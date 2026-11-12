@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { computeOrderItems, computeOrderTotals, normalizeCurrencyCode } from "@/lib/order-totals"
+import { isCouponError, normalizeCouponCode, recordCouponRedemptionInTx, redeemCouponInTx } from "@/lib/coupons"
+import { expireUnpaidOrders } from "@/lib/order-expiry"
 
 function generateOrderNumber() {
   return `WL-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
@@ -19,6 +21,8 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     idempotencyKey = typeof body?.idempotencyKey === "string" ? body.idempotencyKey.trim() : ""
     const addressId = typeof body?.addressId === "string" ? body.addressId.trim() : ""
+    // Optional coupon. Only the CODE is read; any discount/total sent by the browser is ignored.
+    const couponCode = normalizeCouponCode(body?.couponCode)
 
     if (!idempotencyKey) {
       return NextResponse.json({ error: "idempotencyKey is required" }, { status: 400 })
@@ -111,7 +115,24 @@ export async function POST(request: NextRequest) {
       currency: normalizeCurrencyCode(activeCart.currency)
     })
 
+    // Best-effort: cancel this customer's own stale unpaid orders first (releases their
+    // coupon uses). No-op unless UNPAID_ORDER_EXPIRY_ENABLED=true.
+    await expireUnpaidOrders({ userId: customerUserId }).catch((err) => console.error("unpaid-order expiry failed", err))
+
     const createdOrder = await prisma.$transaction(async (tx) => {
+      // Coupon: validated + locked inside this transaction; discount computed server-side.
+      const coupon = couponCode
+        ? await redeemCouponInTx(tx, {
+            code: couponCode,
+            subtotal: totals.subtotal,
+            channel: "ONLINE",
+            userId: customerUserId,
+          })
+        : null
+      const finalTotals = coupon
+        ? computeOrderTotals(computedItems, { currency: totals.currency, discount: coupon.discount })
+        : totals
+
       const order = await tx.order.create({
         data: {
           orderNumber: generateOrderNumber(),
@@ -119,14 +140,15 @@ export async function POST(request: NextRequest) {
           userId: customerUserId,
           storeId: activeCart.storeId as string,
           addressId: address.id,
-          status: "PAYMENT_PENDING",
-          paymentStatus: "PENDING",
-          currency: totals.currency,
-          subtotal: totals.subtotal,
-          discount: totals.discount,
-          tax: totals.tax,
-          total: totals.total,
-          totalAmount: totals.totalAmount,
+          // Nothing to pay (e.g. 100% coupon): confirmed immediately, no payment gateway involved.
+          status: finalTotals.total.lte(0) ? "CONFIRMED" : "PAYMENT_PENDING",
+          paymentStatus: finalTotals.total.lte(0) ? "PAID" : "PENDING",
+          currency: finalTotals.currency,
+          subtotal: finalTotals.subtotal,
+          discount: finalTotals.discount,
+          tax: finalTotals.tax,
+          total: finalTotals.total,
+          totalAmount: finalTotals.totalAmount,
           items: {
             create: activeCart.items.map((item, index) => ({
               serviceId: item.serviceId,
@@ -143,15 +165,27 @@ export async function POST(request: NextRequest) {
           total: true,
           totalAmount: true,
           currency: true,
+          subtotal: true,
+          discount: true,
         },
       })
+
+      if (coupon) {
+        await recordCouponRedemptionInTx(tx, {
+          coupon: coupon.coupon,
+          userId: customerUserId,
+          orderId: order.id,
+          discount: coupon.discount,
+          channel: "ONLINE",
+        })
+      }
 
       await tx.cart.update({
         where: { id: activeCart.id },
         data: { status: "CONVERTED" },
       })
 
-      return order
+      return { ...order, couponCode: coupon ? coupon.coupon.code : null }
     })
 
     return NextResponse.json({
@@ -159,8 +193,18 @@ export async function POST(request: NextRequest) {
       status: createdOrder.status,
       amount: Number(createdOrder.total || createdOrder.totalAmount),
       currency: createdOrder.currency,
+      subtotal: Number(createdOrder.subtotal),
+      discount: Number(createdOrder.discount),
+      couponCode: createdOrder.couponCode,
+      // Online payment needed? (false for zero-value orders, which are confirmed immediately)
+      paymentRequired: createdOrder.status === "PAYMENT_PENDING",
     })
   } catch (error: any) {
+    // Invalid / expired / exhausted coupon: nothing was written (transaction rolled back).
+    if (isCouponError(error)) {
+      return NextResponse.json({ error: error.message, couponError: error.code }, { status: 400 })
+    }
+
     // In concurrent retries, unique constraint can fire. Return existing idempotent order.
     if (error?.code === "P2002" && customerUserId && idempotencyKey) {
       try {

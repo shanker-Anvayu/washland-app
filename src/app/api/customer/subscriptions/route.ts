@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
     const planId = typeof body?.planId === "string" ? body.planId.trim() : ""
     const requestedStoreId =
       typeof body?.storeId === "string" && body.storeId.trim() ? body.storeId.trim() : null
-    const activateNow = body?.activateNow === true
+    // body.activateNow is still accepted for compatibility but can no longer activate a paid plan.
     const autoRenew = body?.autoRenew !== undefined ? body.autoRenew === true : true
 
     if (!planId) {
@@ -92,6 +92,7 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         billingCycle: true,
+        price: true,
         storeId: true,
       },
     })
@@ -162,7 +163,9 @@ export async function POST(request: NextRequest) {
         userId: auth.id,
         planId: plan.id,
         storeId: resolvedStoreId,
-        status: activateNow ? "ACTIVE" : "PAYMENT_PENDING",
+        // Paid plans NEVER activate without a verified payment (activateNow is ignored for them).
+        // Free plans (price 0) have nothing to pay and activate immediately.
+        status: Number(plan.price) <= 0 ? "ACTIVE" : "PAYMENT_PENDING",
         startAt,
         renewAt,
         autoRenew,
@@ -180,7 +183,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    return apiSuccess({ subscription: toSubscriptionResponse(subscription) }, 201)
+    return apiSuccess({ subscription: toSubscriptionResponse(subscription), paymentRequired: subscription.status === "PAYMENT_PENDING" }, 201)
   } catch (error) {
     console.error("Error creating subscription:", error)
     return apiError("Internal server error", 500)

@@ -11,10 +11,12 @@ import {
   statusLabel,
   type OrderStatusValue
 } from '@/lib/orderStatus'
+import { isWalkInOrder } from '@/lib/walk-in'
 
 interface Order {
   id: string
   orderNumber: string
+  isWalkIn?: boolean
   customerName: string
   customerPhone: string
   status: OrderStatusValue
@@ -175,6 +177,7 @@ export default function OrdersPage() {
         const transformedOrders: Order[] = data.orders.map((dbOrder: any) => ({
           id: dbOrder.id,
           orderNumber: dbOrder.orderNumber,
+          isWalkIn: isWalkInOrder(dbOrder),
           customerName: dbOrder.user ? `${dbOrder.user.firstName} ${dbOrder.user.lastName}` : 'Guest Customer',
           customerPhone: dbOrder.user?.phone || 'N/A',
           status: dbOrder.status as OrderStatusValue,
@@ -556,8 +559,20 @@ function OrderCard({ order, riders, onStatusUpdate, onRiderUpdate, getStatusColo
             }}>
               {getStatusLabel(order.status)}
             </div>
+            {order.isWalkIn && (
+              <div style={{
+                backgroundColor: '#fef3c7',
+                color: '#92400e',
+                padding: '0.25rem 0.75rem',
+                borderRadius: '9999px',
+                fontSize: '0.75rem',
+                fontWeight: '600'
+              }}>
+                Walk-in Order
+              </div>
+            )}
           </div>
-          
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem' }}>
             <p style={{ fontSize: '0.875rem', color: '#6b7280' }}>
               <strong>Customer:</strong> {order.customerName}

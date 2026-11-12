@@ -47,7 +47,7 @@ export async function POST(request: Request) {
             status: 'PENDING',
             mode: 'TOPUP_REQUEST',
             requestedAmount: decimalAmount.toNumber(),
-            note: 'Payment integration pending',
+            note: 'Awaiting online payment',
           },
         },
     })
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
         status: 'PENDING',
         amount: topupTransaction.amount.toNumber(),
       },
-      message: 'Top-up request created. Payment integration pending.',
+      message: 'Top-up created. Complete the payment to add funds.',
     })
   } catch (error) {
     console.error('customer wallet add-money POST error', error)

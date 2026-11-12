@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/components/ToastProvider"
+import { payWithRazorpay } from "@/lib/payments/client"
 
 type Service = {
   id: string
@@ -197,7 +198,15 @@ export default function PricingPage() {
         return
       }
 
-      toast.success("Plans", "Subscription created. Continue in subscriptions.")
+      // Paid plans activate only after a verified payment.
+      if (data.data?.paymentRequired && data.data?.subscription?.id) {
+        const outcome = await payWithRazorpay("SUBSCRIPTION", data.data.subscription.id)
+        if (outcome.status === "paid") toast.success("Plans", "Payment successful. Your plan is active.")
+        else if (outcome.status === "pending") toast.success("Plans", outcome.message || "Payment is being confirmed.")
+        else toast.error("Plans", `${outcome.message || "Payment not completed."} You can pay from My Subscriptions.`)
+      } else {
+        toast.success("Plans", "Subscription created. Continue in subscriptions.")
+      }
       router.push("/customer/subscriptions")
     } catch (purchaseError) {
       console.error("Error purchasing plan:", purchaseError)

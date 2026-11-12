@@ -5,15 +5,26 @@ import { checkUserDuplicates, getDuplicateErrorMessage } from "@/lib/user-valida
 import { z } from "zod"
 import { logActivity } from "@/lib/activity-logger"
 import { Prisma } from "@prisma/client"
+import { legacyPhoneVariants, normalizeIndianMobileE164 } from "@/lib/phone"
+import { consumeVerificationToken, isOtpError, otpErrorBody } from "@/lib/otp"
+import { isPlaceholderEmail } from "@/lib/phone-accounts"
 
 const signupSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
   lastName: z.string().min(1, "Last name is required"),
   email: z.string().email("Invalid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
-  phone: z.string().optional(),
+  phone: z.string().min(1, "Mobile number is required"),
+  // One-time token from POST /api/otp/verify (purpose SIGNUP) proving ownership of `phone`.
+  otpToken: z.string().min(1, "Verify your mobile number first"),
   referralCode: z.string().optional()
 })
+
+class SignupConflict extends Error {
+  constructor(readonly status: number, readonly body: Record<string, unknown>) {
+    super(String(body.error))
+  }
+}
 
 function isMissingReferralCodeColumnError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false
@@ -74,8 +85,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const validatedData = signupSchema.parse(body)
 
-    // Check for duplicate email and phone
-    const duplicateCheck = await checkUserDuplicates(validatedData.email, validatedData.phone)
+    const phoneE164 = normalizeIndianMobileE164(validatedData.phone)
+    if (!phoneE164) {
+      return NextResponse.json({ error: "Enter a valid 10-digit Indian mobile number", field: "phone" }, { status: 400 })
+    }
+
+    // Email duplicates (phone duplicates are resolved below, after OTP proof, so they can't be enumerated)
+    const duplicateCheck = await checkUserDuplicates(validatedData.email)
     if (duplicateCheck.isDuplicate) {
       const errorMessage = getDuplicateErrorMessage(duplicateCheck)
       return NextResponse.json(
@@ -131,16 +147,56 @@ export async function POST(request: NextRequest) {
 
     // Hash password
     const hashedPassword = await hashPassword(validatedData.password)
+    let claimedPlaceholder = false
 
     // Create user (default role is CUSTOMER)
     // Using transaction to create User AND Referral link if applicable
     const result = await prisma.$transaction(async (tx) => {
-      const userCreateData: Prisma.UserCreateInput = {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"phone:" + phoneE164}))`
+      // Throws (and rolls back) unless a valid, unconsumed SIGNUP token for this phone is presented.
+      await consumeVerificationToken(tx, { token: validatedData.otpToken, purpose: "SIGNUP", phone: phoneE164 })
+
+      // Accounts already using this number (verified, or legacy in any stored format)
+      const holders = await tx.user.findMany({
+        where: { OR: [{ verifiedPhone: phoneE164 }, { phone: { in: legacyPhoneVariants(phoneE164) } }] },
+        select: { id: true, email: true, role: true },
+      })
+      const realAccounts = holders.filter((u) => !isPlaceholderEmail(u.email))
+      const placeholders = holders.filter((u) => isPlaceholderEmail(u.email) && u.role === "CUSTOMER")
+      if (realAccounts.length > 0) {
+        throw new SignupConflict(400, { error: "This mobile number is already registered. Please sign in instead.", field: "phone", type: "duplicate" })
+      }
+      if (placeholders.length > 1) {
+        console.warn("signup: ambiguous walk-in placeholders for one phone; manual review needed", placeholders.map((u) => u.id))
+        throw new SignupConflict(409, { error: "We found more than one in-store account for this number. Please contact the store so it can be reviewed.", code: "AMBIGUOUS_PHONE" })
+      }
+
+      const profile = {
         firstName: validatedData.firstName,
         lastName: validatedData.lastName,
         email: validatedData.email,
         password: hashedPassword,
-        phone: validatedData.phone ?? null,
+        phone: phoneE164,
+        verifiedPhone: phoneE164,
+        phoneVerifiedAt: new Date(),
+      }
+      const select = referralCodeColumnAvailable ? {
+          id: true, firstName: true, lastName: true, email: true, role: true, createdAt: true, referralCode: true
+        } : { id: true, firstName: true, lastName: true, email: true, role: true, createdAt: true }
+
+      if (placeholders.length === 1) {
+        // Claim the walk-in account: same id, so orders, coupon redemptions and limits are preserved.
+        claimedPlaceholder = true
+        const claimed = await tx.user.update({
+          where: { id: placeholders[0].id },
+          data: { ...profile, ...(referralCodeColumnAvailable && newReferralCode ? { referralCode: newReferralCode } : {}) },
+          select,
+        })
+        return claimed as { id: string; firstName: string; lastName: string; email: string; role: string; createdAt: Date; referralCode?: string | null }
+      }
+
+      const userCreateData: Prisma.UserCreateInput = {
+        ...profile,
         role: "CUSTOMER",
         ...(referralCodeColumnAvailable && newReferralCode ? { referralCode: newReferralCode } : {})
       }
@@ -204,7 +260,8 @@ export async function POST(request: NextRequest) {
         userId: result.id,
         email: validatedData.email,
         role: result.role,
-        referralUsed: !!referrerId
+        referralUsed: !!referrerId,
+        claimedWalkInAccount: claimedPlaceholder
       }
     })
 
@@ -223,8 +280,13 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+    if (error instanceof SignupConflict) return NextResponse.json(error.body, { status: error.status })
+    if (isOtpError(error)) return NextResponse.json(otpErrorBody(error), { status: error.status })
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "This email or mobile number is already registered.", type: "duplicate" }, { status: 400 })
+    }
 
-    console.error("Signup error:", error)
+    console.error("Signup error:", error instanceof Error ? error.message : "unknown")
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

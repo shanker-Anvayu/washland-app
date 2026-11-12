@@ -4,9 +4,14 @@ import { SessionProvider, useSession } from "next-auth/react"
 import { useEffect } from "react"
 
 function SessionSync({ children }: { children: React.ReactNode }) {
-  const { data: session } = useSession()
+  const { data: session, status } = useSession()
 
   useEffect(() => {
+    // While NextAuth is still loading the session (e.g. right after a full page
+    // reload) `session` is undefined. That is NOT a sign-out: clearing the keys here
+    // made pages that read localStorage redirect to their login screens on refresh.
+    if (status === 'loading') return
+
     try {
       if (session && session.user) {
         // store useful session pieces for client-only components
@@ -45,8 +50,8 @@ function SessionSync({ children }: { children: React.ReactNode }) {
         } catch (e) {
           // ignore
         }
-      } else {
-        // clear legacy session keys when signed out
+      } else if (status === 'unauthenticated') {
+        // clear legacy session keys only once NextAuth confirms there is no session
         localStorage.removeItem('userRole')
         localStorage.removeItem('userEmail')
         localStorage.removeItem('userId')
@@ -60,7 +65,7 @@ function SessionSync({ children }: { children: React.ReactNode }) {
     } catch (e) {
       // ignore storage errors (e.g., SSR or private mode)
     }
-  }, [session])
+  }, [session, status])
 
   return <>{children}</>
 }

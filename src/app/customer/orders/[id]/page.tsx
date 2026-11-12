@@ -1,11 +1,13 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
 import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
 import { useToast } from "@/components/ToastProvider"
 import OrderTimeline from "@/components/orders/OrderTimeline"
+import OrderTotals from "@/components/orders/OrderTotals"
+import { payWithRazorpay } from "@/lib/payments/client"
 import { statusLabel, type OrderStatusValue } from "@/lib/orderStatus"
 
 interface OrderDetail {
@@ -14,6 +16,10 @@ interface OrderDetail {
   status: OrderStatusValue
   paymentStatus: string
   totalAmount: number
+  subtotal?: number | string | null
+  discount?: number | string | null
+  tax?: number | string | null
+  couponRedemption?: { codeSnapshot: string; status: "ACTIVE" | "RELEASED" } | null
   createdAt: string
   updatedAt: string
   pickupDate?: string | null
@@ -100,9 +106,28 @@ export default function CustomerOrderDetailPage() {
       const payload = await response.json()
       if (!response.ok) throw new Error(payload?.error || "Unable to cancel order")
       setOrder(payload.order)
-      toast.success("Order Cancelled", "Your order was cancelled successfully")
+      toast.success(
+        "Order Cancelled",
+        order.paymentStatus === "PAID"
+          ? "Your order was cancelled. A full refund has been requested and will reach you once the payment provider confirms it."
+          : "Your order was cancelled successfully"
+      )
     } catch (error) {
       toast.error("Error", error instanceof Error ? error.message : "Unable to cancel order")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function payOrder() {
+    if (!order) return
+    try {
+      setSaving(true)
+      const outcome = await payWithRazorpay("ORDER", order.id)
+      if (outcome.status === "paid") toast.success("Payment Successful", "Your order is confirmed")
+      else if (outcome.status === "pending") toast.success("Payment Processing", outcome.message || "Your payment is being confirmed")
+      else toast.error("Payment Not Completed", outcome.message || "You can try again")
+      await fetchOrder()
     } finally {
       setSaving(false)
     }
@@ -127,10 +152,6 @@ export default function CustomerOrderDetailPage() {
     }
   }
 
-  const subtotal = useMemo(() => {
-    if (!order) return 0
-    return order.items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0)
-  }, [order])
 
   const canCancel = !!order && CUSTOMER_CANCELABLE_STATUSES.includes(order.status)
 
@@ -161,6 +182,23 @@ export default function CustomerOrderDetailPage() {
 
             <Panel title="Actions">
               <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+                {order.status === "PAYMENT_PENDING" && order.paymentStatus === "PENDING" ? (
+                  <button
+                    disabled={saving}
+                    onClick={payOrder}
+                    style={{
+                      padding: "0.5rem 0.9rem",
+                      borderRadius: "6px",
+                      border: "none",
+                      background: "#16a34a",
+                      color: "white",
+                      fontWeight: 600,
+                      cursor: saving ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    {saving ? "Processing..." : "Pay now"}
+                  </button>
+                ) : null}
                 {canCancel ? (
                   <button
                     disabled={saving}
@@ -242,9 +280,7 @@ export default function CustomerOrderDetailPage() {
                   ))}
                 </tbody>
               </table>
-              <div style={{ textAlign: "right", marginTop: "0.75rem", fontWeight: 700 }}>
-                Total: INR {subtotal.toLocaleString("en-IN")}
-              </div>
+              <OrderTotals order={order} />
             </Panel>
           </>
         )}

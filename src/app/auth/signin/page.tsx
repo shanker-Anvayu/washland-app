@@ -4,6 +4,7 @@ import { useState } from "react"
 import { signIn, getSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import Image from 'next/image'
+import PhoneOtp, { type OtpVerified } from '@/components/otp/PhoneOtp'
 
 export default function SignInPage() {
   const [email, setEmail] = useState("")
@@ -11,6 +12,9 @@ export default function SignInPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState("")
   const router = useRouter()
+  const [method, setMethod] = useState<'password' | 'otp'>('password')
+  const [mobile, setMobile] = useState("")
+  const [otp, setOtp] = useState<OtpVerified | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -18,14 +22,21 @@ export default function SignInPage() {
     setError("")
 
     try {
-      const result = await signIn("credentials", {
-        email,
-        password,
-        redirect: false
-      })
+      if (method === 'otp' && !otp) {
+        setError("Verify your mobile number first")
+        return
+      }
+      const result = method === 'otp' && otp
+        ? await signIn("otp", { phone: otp.phone, token: otp.token, redirect: false })
+        : await signIn("credentials", { email, password, redirect: false })
 
       if (result?.error) {
-        setError("Invalid email or password")
+        if (method === 'otp') {
+          setOtp(null)
+          setError("Could not sign in with this mobile number. Try again or use email and password.")
+        } else {
+          setError("Invalid email or password")
+        }
       } else if (result?.ok) {
         // Get the session to determine redirect based on role
         const session = await getSession()
@@ -89,8 +100,27 @@ export default function SignInPage() {
 
           </div>
 
+        <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+          {(['password', 'otp'] as const).map((m) => (
+            <button key={m} type="button" role="tab" aria-selected={method === m}
+              onClick={() => { setMethod(m); setError('') }}
+              style={{ flex: 1, padding: '0.5rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 500,
+                border: method === m ? '2px solid #1e40af' : '1px solid #d1d5db', background: method === m ? '#eff6ff' : '#fff', color: '#1e3a8a' }}>
+              {m === 'password' ? 'Email & password' : 'Mobile OTP'}
+            </button>
+          ))}
+        </div>
+
         <form onSubmit={handleSubmit}>
-          <div className="mb-4">
+          {method === 'otp' ? (
+          <div className="mb-6">
+            <label htmlFor="mobile" className="block text-sm font-medium text-gray-700 mb-2">Mobile number</label>
+            <input type="tel" id="mobile" value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="10-digit mobile number"
+              className="input-field" style={{ width: "100%", padding: "0.75rem", border: "1px solid #d1d5db", borderRadius: "0.5rem", outline: "none" }} required />
+            <PhoneOtp phone={mobile} purpose="LOGIN" verified={otp} onVerified={setOtp} sendLabel="Send login code" />
+            <p style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 8 }}>For customer accounts with a registered mobile number.</p>
+          </div>
+          ) : (<>          <div className="mb-4">
             <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 8l8.5 5L20 8" stroke="#6b7280" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
               Email
@@ -136,6 +166,7 @@ export default function SignInPage() {
               <a href="#" style={{ fontSize: '0.875rem', color: '#1e40af', textDecoration: 'none' }}>Forgot password?</a>
             </div>
           </div>
+          </>)}
 
           {error && (
             <div className="mb-4 p-3 bg-red-100 border border-red-300 text-red-700 rounded">
@@ -145,7 +176,7 @@ export default function SignInPage() {
 
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={isLoading || (method === 'otp' && !otp)}
             className="btn-primary"
             style={{
               width: "100%",
