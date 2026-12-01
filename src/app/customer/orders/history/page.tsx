@@ -1,9 +1,13 @@
 "use client"
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { History } from 'lucide-react'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { Button, EmptyState, buttonStyles } from '@/components/ui'
+import { ExpandableOrderCard, LoadingBlock, PageHeader } from '@/components/customer/OrderParts'
 
 interface Order {
   id: string
@@ -56,7 +60,6 @@ export default function OrderHistoryPage() {
     try {
       const userId = localStorage.getItem('userId')
       const userRole = localStorage.getItem('userRole')
-      const userEmail = localStorage.getItem('userEmail')
 
       if (!userId || userRole !== 'CUSTOMER') {
         router.push('/auth/signin')
@@ -95,14 +98,6 @@ export default function OrderHistoryPage() {
     }
   }
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'COMPLETED': return '#059669'
-      case 'CANCELLED': return '#ef4444'
-      default: return '#6b7280'
-    }
-  }
-
   const getStatusLabel = (status: string) => {
     return status.split('_').map(word =>
       word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
@@ -120,7 +115,7 @@ export default function OrderHistoryPage() {
       })
 
       if (response.ok) {
-        const data = await response.json()
+        await response.json()
         toast.success('Success', 'Items added to cart for reordering')
         router.push('/book-service')
       } else {
@@ -136,294 +131,56 @@ export default function OrderHistoryPage() {
   if (loading) {
     return (
       <CustomerDashboardLayout currentPage="orders" userEmail={userEmail} userName={userName}>
-        <div style={{
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          minHeight: '50vh'
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              border: '4px solid #e5e7eb',
-              borderTop: '4px solid #3b82f6',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              margin: '0 auto 1rem'
-            }} />
-            <p style={{ color: '#6b7280' }}>Loading order history...</p>
-          </div>
-        </div>
+        <LoadingBlock label="Loading order history..." />
       </CustomerDashboardLayout>
     )
   }
 
   return (
     <CustomerDashboardLayout currentPage="orders" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: '1200px' }}>
-        {/* Header */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '2rem'
-        }}>
-          <div>
-            <h1 style={{
-              fontSize: '2rem',
-              fontWeight: 'bold',
-              color: '#111827',
-              marginBottom: '0.5rem'
-            }}>
-              Order History
-            </h1>
-            <p style={{ color: '#6b7280' }}>
-              View your completed and cancelled orders
-            </p>
-          </div>
-        </div>
+      <div className="max-w-5xl">
+        <PageHeader title="Order History" description="View your completed and cancelled orders" />
 
-        {/* Orders List */}
         {orders.length === 0 ? (
-          <div style={{
-            backgroundColor: 'white',
-            borderRadius: '12px',
-            padding: '3rem',
-            textAlign: 'center',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📚</div>
-            <p style={{ color: '#6b7280', fontSize: '1.125rem', marginBottom: '1rem' }}>
-              No order history
-            </p>
-            <p style={{ color: '#9ca3af', marginBottom: '2rem' }}>
-              Your completed orders will appear here
-            </p>
-            <button
-              onClick={() => router.push('/book-service')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.75rem 1.5rem',
-                backgroundColor: '#3b82f6',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontWeight: '500'
-              }}
-            >
-              Book Your First Service
-            </button>
-          </div>
+          <EmptyState
+            icon={<History className="h-6 w-6" />}
+            title="No order history"
+            description="Your completed orders will appear here"
+            action={
+              <Link href="/book-service" className={buttonStyles()}>
+                Book Your First Service
+              </Link>
+            }
+          />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-            {orders.map((order) => (
-              <HistoryOrderCard
-                key={order.id}
-                order={order}
-                onReorder={reorderItems}
-                getStatusColor={getStatusColor}
-                getStatusLabel={getStatusLabel}
-              />
-            ))}
+          <div className="flex flex-col gap-4">
+            {orders.map((order) => {
+              const detailRows: Array<{ label: string; value: string }> = [
+                { label: 'Order Date', value: new Date(order.createdAt).toLocaleDateString() },
+              ]
+              if (order.completedAt) detailRows.push({ label: 'Completed Date', value: new Date(order.completedAt).toLocaleDateString() })
+              if (order.pickupDate) detailRows.push({ label: 'Pickup Date', value: new Date(order.pickupDate).toLocaleDateString() })
+              if (order.deliveryDate) detailRows.push({ label: 'Delivery Date', value: new Date(order.deliveryDate).toLocaleDateString() })
+              if (order.specialInstructions) detailRows.push({ label: 'Special Instructions', value: order.specialInstructions })
+              return (
+                <ExpandableOrderCard
+                  key={order.id}
+                  order={order}
+                  statusText={getStatusLabel(order.status)}
+                  dateLabel="Completed"
+                  dateValue={order.completedAt ? new Date(order.completedAt).toLocaleDateString() : new Date(order.createdAt).toLocaleDateString()}
+                  detailRows={detailRows}
+                  actions={
+                    order.status === 'COMPLETED' ? (
+                      <Button size="sm" onClick={() => reorderItems(order.id)}>Reorder</Button>
+                    ) : null
+                  }
+                />
+              )
+            })}
           </div>
         )}
       </div>
-
-      <style jsx>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
     </CustomerDashboardLayout>
-  )
-}
-
-interface HistoryOrderCardProps {
-  order: Order
-  onReorder: (orderId: string) => void
-  getStatusColor: (status: string) => string
-  getStatusLabel: (status: string) => string
-}
-
-function HistoryOrderCard({ order, onReorder, getStatusColor, getStatusLabel }: HistoryOrderCardProps) {
-  const [isExpanded, setIsExpanded] = useState(false)
-
-  return (
-    <div style={{
-      backgroundColor: 'white',
-      borderRadius: '12px',
-      padding: '1.5rem',
-      boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-      border: '1px solid #f3f4f6'
-    }}>
-      {/* Order Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
-            <h3 style={{
-              fontSize: '1.125rem',
-              fontWeight: '600',
-              color: '#111827',
-              margin: 0
-            }}>
-              {order.orderNumber}
-            </h3>
-            <div style={{
-              backgroundColor: getStatusColor(order.status) + '15',
-              color: getStatusColor(order.status),
-              padding: '0.25rem 0.75rem',
-              borderRadius: '9999px',
-              fontSize: '0.75rem',
-              fontWeight: '500'
-            }}>
-              {getStatusLabel(order.status)}
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem' }}>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Store:</strong> {order.store.name}, {order.store.city}
-            </p>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Items:</strong> {order.itemsCount} items
-            </p>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Total:</strong> ₹{order.totalAmount}
-            </p>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Completed:</strong> {order.completedAt ? new Date(order.completedAt).toLocaleDateString() : new Date(order.createdAt).toLocaleDateString()}
-            </p>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-          {order.status === 'COMPLETED' && (
-            <button
-              onClick={() => onReorder(order.id)}
-              style={{
-                padding: '0.5rem 1rem',
-                backgroundColor: '#059669',
-                color: 'white',
-                border: 'none',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                fontWeight: '500'
-              }}
-            >
-              Reorder
-            </button>
-          )}
-
-          <button
-            onClick={() => setIsExpanded(!isExpanded)}
-            style={{
-              padding: '0.5rem',
-              border: '1px solid #d1d5db',
-              borderRadius: '6px',
-              backgroundColor: 'white',
-              cursor: 'pointer',
-              fontSize: '0.75rem',
-              color: '#6b7280'
-            }}
-          >
-            {isExpanded ? '▲ Less' : '▼ More'}
-          </button>
-        </div>
-      </div>
-
-      {/* Expanded Details */}
-      {isExpanded && (
-        <div style={{
-          borderTop: '1px solid #f3f4f6',
-          paddingTop: '1rem',
-          marginTop: '1rem',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '1.5rem'
-        }}>
-          {/* Items */}
-          <div>
-            <h4 style={{ fontSize: '0.875rem', fontWeight: '600', color: '#111827', marginBottom: '0.5rem' }}>
-              Items ({order.items.length})
-            </h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {order.items.map((item) => (
-                <div key={item.id} style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: '0.5rem',
-                  backgroundColor: '#f9fafb',
-                  borderRadius: '6px',
-                  fontSize: '0.875rem'
-                }}>
-                  <div>
-                    <span>{item.quantity}x {item.service.name}</span>
-                    {item.notes && (
-                      <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>
-                        Note: {item.notes}
-                      </div>
-                    )}
-                  </div>
-                  <span>₹{item.price}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Order Details */}
-          <div>
-            <h4 style={{ fontSize: '0.875rem', fontWeight: '600', color: '#111827', marginBottom: '0.5rem' }}>
-              Order Details
-            </h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.875rem' }}>
-              <div>
-                <span style={{ color: '#6b7280' }}>Payment Status: </span>
-                <span style={{
-                  color: order.paymentStatus === 'PAID' ? '#059669' : '#f59e0b',
-                  fontWeight: '500'
-                }}>
-                  {order.paymentStatus === 'PAID' ? '✅ Paid' : '⏳ Pending'}
-                </span>
-              </div>
-              <div>
-                <span style={{ color: '#6b7280' }}>Order Date: </span>
-                <span>{new Date(order.createdAt).toLocaleDateString()}</span>
-              </div>
-              {order.completedAt && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Completed Date: </span>
-                  <span>{new Date(order.completedAt).toLocaleDateString()}</span>
-                </div>
-              )}
-              {order.pickupDate && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Pickup Date: </span>
-                  <span>{new Date(order.pickupDate).toLocaleDateString()}</span>
-                </div>
-              )}
-              {order.deliveryDate && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Delivery Date: </span>
-                  <span>{new Date(order.deliveryDate).toLocaleDateString()}</span>
-                </div>
-              )}
-              {order.specialInstructions && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Special Instructions: </span>
-                  <span>{order.specialInstructions}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
   )
 }

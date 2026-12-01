@@ -10,7 +10,7 @@ function dashboardForRole(role?: string) {
     case "SUPER_ADMIN":
       return "/washland/dashboard"
     case "FRANCHISE_ADMIN":
-      return "/franchise/dashboard"
+      return "/admin/dashboard"
     case "STORE_ADMIN":
       return "/admin/dashboard"
     case "CUSTOMER":

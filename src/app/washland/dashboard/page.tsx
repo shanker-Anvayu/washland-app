@@ -281,15 +281,8 @@ export default function WashlandDashboard() {
             gap: '1rem'
           }}>
             <QuickActionCard
-              title="Add New Franchise"
-              description="Create a new franchise location"
-              href="/washland/franchises/new"
-              icon={<PlusIcon />}
-              color="#10b981"
-            />
-            <QuickActionCard
               title="Add New Store"
-              description="Add a store under existing franchise"
+              description="Add a new store location"
               href="/washland/stores/new"
               icon={<PlusIcon />}
               color="#3b82f6"

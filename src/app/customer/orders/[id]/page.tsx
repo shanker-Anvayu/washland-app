@@ -5,7 +5,10 @@ import { useEffect, useState, type ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
 import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
 import { useToast } from "@/components/ToastProvider"
-import OrderTimeline from "@/components/orders/OrderTimeline"
+import OrderProgressStepper from "@/components/orders/OrderProgressStepper"
+import { Button, Card, buttonStyles } from "@/components/ui"
+import { OrderStatusBadge } from "@/components/customer/OrderParts"
+import { ArrowLeft } from "lucide-react"
 import OrderTotals from "@/components/orders/OrderTotals"
 import { payWithRazorpay } from "@/lib/payments/client"
 import { statusLabel, type OrderStatusValue } from "@/lib/orderStatus"
@@ -153,20 +156,19 @@ export default function CustomerOrderDetailPage() {
   }
 
 
+
   const canCancel = !!order && CUSTOMER_CANCELABLE_STATUSES.includes(order.status)
 
   return (
     <CustomerDashboardLayout currentPage="orders" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: "1050px", margin: "0 auto", display: "grid", gap: "1rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="mx-auto grid max-w-4xl gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 style={{ margin: 0, color: "#111827" }}>Order Details</h1>
-            <p style={{ margin: "0.25rem 0 0", color: "#64748b" }}>
-              {order ? `#${order.orderNumber}` : "Loading order..."}
-            </p>
+            <h1 className="text-2xl font-bold text-navy">Order Details</h1>
+            <p className="mt-1 text-slate-500">{order ? `#${order.orderNumber}` : "Loading order..."}</p>
           </div>
-          <Link href="/customer/orders" style={{ color: "#2563eb", textDecoration: "none", fontWeight: 600 }}>
-            Back to Orders
+          <Link href="/customer/orders" className={buttonStyles({ variant: "secondary", size: "sm" })}>
+            <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden /> Back to Orders
           </Link>
         </div>
 
@@ -177,57 +179,27 @@ export default function CustomerOrderDetailPage() {
         ) : (
           <>
             <Panel title="Status Timeline">
-              <OrderTimeline status={order.status} />
+              <div className="mb-4">
+                <OrderStatusBadge status={order.status} label={statusLabel(order.status)} />
+              </div>
+              <OrderProgressStepper status={order.status} />
             </Panel>
 
             <Panel title="Actions">
-              <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+              <div className="flex flex-wrap gap-3">
                 {order.status === "PAYMENT_PENDING" && order.paymentStatus === "PENDING" ? (
-                  <button
-                    disabled={saving}
-                    onClick={payOrder}
-                    style={{
-                      padding: "0.5rem 0.9rem",
-                      borderRadius: "6px",
-                      border: "none",
-                      background: "#16a34a",
-                      color: "white",
-                      fontWeight: 600,
-                      cursor: saving ? "not-allowed" : "pointer",
-                    }}
-                  >
+                  <Button loading={saving} onClick={payOrder}>
                     {saving ? "Processing..." : "Pay now"}
-                  </button>
+                  </Button>
                 ) : null}
                 {canCancel ? (
-                  <button
-                    disabled={saving}
-                    onClick={cancelOrder}
-                    style={{
-                      padding: "0.5rem 0.9rem",
-                      borderRadius: "6px",
-                      border: "none",
-                      background: "#dc2626",
-                      color: "white",
-                      cursor: saving ? "not-allowed" : "pointer",
-                    }}
-                  >
+                  <Button variant="danger" disabled={saving} onClick={cancelOrder}>
                     {saving ? "Cancelling..." : "Cancel Order"}
-                  </button>
+                  </Button>
                 ) : null}
-                <button
-                  onClick={reorder}
-                  style={{
-                    padding: "0.5rem 0.9rem",
-                    borderRadius: "6px",
-                    border: "1px solid #1d4ed8",
-                    background: "white",
-                    color: "#1d4ed8",
-                    cursor: "pointer",
-                  }}
-                >
+                <Button variant="secondary" onClick={reorder}>
                   Reorder
-                </button>
+                </Button>
               </div>
             </Panel>
 
@@ -260,26 +232,28 @@ export default function CustomerOrderDetailPage() {
             </Panel>
 
             <Panel title="Items and Totals">
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
-                    <Th>Service</Th>
-                    <Th>Qty</Th>
-                    <Th>Unit Price</Th>
-                    <Th>Line Total</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {order.items.map((item) => (
-                    <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                      <Td>{item.service?.name || "Unknown Service"}</Td>
-                      <Td>{item.quantity}</Td>
-                      <Td>INR {Number(item.price).toLocaleString("en-IN")}</Td>
-                      <Td>INR {(Number(item.price) * item.quantity).toLocaleString("en-IN")}</Td>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="border-b border-border">
+                      <Th>Service</Th>
+                      <Th>Qty</Th>
+                      <Th>Unit Price</Th>
+                      <Th>Line Total</Th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {order.items.map((item) => (
+                      <tr key={item.id} className="border-b border-slate-100">
+                        <Td>{item.service?.name || "Unknown Service"}</Td>
+                        <Td>{item.quantity}</Td>
+                        <Td>INR {Number(item.price).toLocaleString("en-IN")}</Td>
+                        <Td>INR {(Number(item.price) * item.quantity).toLocaleString("en-IN")}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <OrderTotals order={order} />
             </Panel>
           </>
@@ -291,26 +265,26 @@ export default function CustomerOrderDetailPage() {
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section style={{ background: "white", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "1rem" }}>
-      <h2 style={{ marginTop: 0, marginBottom: "0.8rem", fontSize: "1rem", color: "#0f172a" }}>{title}</h2>
+    <Card>
+      <h2 className="mb-3 text-base font-semibold text-navy">{title}</h2>
       {children}
-    </section>
+    </Card>
   )
 }
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: "0.5rem", marginBottom: "0.4rem" }}>
-      <strong style={{ color: "#334155" }}>{label}</strong>
-      <span style={{ color: "#0f172a" }}>{value}</span>
+    <div className="mb-1.5 grid gap-0.5 sm:grid-cols-[160px_1fr] sm:gap-2">
+      <strong className="text-sm font-medium text-slate-600">{label}</strong>
+      <span className="text-sm text-navy">{value}</span>
     </div>
   )
 }
 
 function Th({ children }: { children: ReactNode }) {
-  return <th style={{ textAlign: "left", padding: "0.5rem", fontSize: "0.8rem", color: "#64748b" }}>{children}</th>
+  return <th className="p-2 text-left text-xs font-medium text-slate-500">{children}</th>
 }
 
 function Td({ children }: { children: ReactNode }) {
-  return <td style={{ padding: "0.5rem", fontSize: "0.9rem", color: "#0f172a" }}>{children}</td>
+  return <td className="p-2 text-sm text-navy">{children}</td>
 }

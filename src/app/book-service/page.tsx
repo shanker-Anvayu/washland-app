@@ -1,10 +1,12 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import Link from "next/link"
-import Image from 'next/image'
+import { AlertTriangle, Check, Search, ShoppingCart, Phone } from "lucide-react"
 import { useRouter } from 'next/navigation'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
+import { Badge, Button, Card, EmptyState, Input, Select, buttonStyles, cn } from "@/components/ui"
 
 interface CatalogService {
   id: string
@@ -18,6 +20,7 @@ interface CatalogService {
 
 export default function BookServicePage() {
   const router = useRouter()
+  const pageRef = useRef<HTMLDivElement>(null)
   const [selectedServices, setSelectedServices] = useState<string[]>([])
   const [addingItemByService, setAddingItemByService] = useState<Record<string, boolean>>({})
   const [cartNotice, setCartNotice] = useState<string | null>(null)
@@ -82,9 +85,32 @@ export default function BookServicePage() {
         const data = await response.json()
         setServices(data)
       } catch (err: any) {
-        console.error('Error fetching services:', err)
+        // Not an error for the user: /api/services needs the database. Fall back to /api/pricing,
+        // which serves the same active services (or the built-in default price list).
+        console.warn('Primary services endpoint unavailable, using /api/pricing:', err)
+        try {
+          const res = await fetch('/api/pricing')
+          if (!res.ok) throw new Error('Failed to fetch pricing')
+          const json = await res.json()
+          const rows: Array<{ id: string; title?: string; description?: string; price?: number }> =
+            Array.isArray(json?.data) ? json.data : []
+          if (rows.length === 0) throw new Error('No pricing returned')
+          setServices(
+            rows.map((row) => ({
+              id: row.id,
+              name: row.title || 'Service',
+              description: row.description,
+              price: `From INR ${Number(row.price ?? 0)}`,
+              basePrice: Number(row.price ?? 0),
+              effectivePrice: Number(row.price ?? 0),
+            }))
+          )
+          return
+        } catch (fallbackErr) {
+          console.warn('Pricing fallback failed:', fallbackErr)
+        }
         setServicesError(err.message || 'Failed to load services')
-        // Fallback to default services if API fails
+        // Last resort: built-in default services
         setServices([
           { id: "dry-cleaning", name: "Dry Cleaning", price: "From ₹600", description: "Professional dry cleaning for delicate fabrics" },
           { id: "laundry", name: "Laundry Service", price: "From ₹44/kg", description: "Wash, dry, and fold service" },
@@ -100,6 +126,17 @@ export default function BookServicePage() {
 
     fetchServices()
   }, [])
+
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from(".js-book-head > *", { opacity: 0, y: 16, duration: 0.6, stagger: 0.1, ease: "power2.out", clearProps: "all" })
+      })
+      return () => mm.revert()
+    },
+    { scope: pageRef, dependencies: [isLoggedIn] }
+  )
 
   const handleServiceToggle = (serviceId: string) => {
     setSelectedServices(prev => 
@@ -229,369 +266,243 @@ export default function BookServicePage() {
     router.push('/customer/dashboard')
   }
 
+  const textareaClass =
+    "block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-slate-400 " +
+    "focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+
+  const selectedList = services.filter((s) => selectedServices.includes(s.id))
+
   const bookingForm = (
-    <div style={{ maxWidth: "64rem", margin: "0 auto", padding: "2rem 1rem" }}>
-      <div style={{ textAlign: "center", marginBottom: "3rem", position: 'relative', zIndex: 1 }}>
-        <div style={{ maxWidth: 820, margin: '0 auto', position: 'relative' }}>
-          <div style={{ position: 'relative', zIndex: 1 }}>
-            <h1 style={{ fontSize: "2.25rem", fontWeight: "700", color: "#111827", marginBottom: "1rem" }}>
-              Book Your Service
-            </h1>
-            <p style={{ fontSize: "1.125rem", color: "#6b7280" }}>
-              {isLoggedIn 
-                ? `Welcome back, ${userInfo.name}! Select your services and schedule a convenient pickup time`
-                : "Select your services and schedule a convenient pickup time"
-              }
-            </p>
-            <div style={{ marginTop: "0.75rem", display: "flex", justifyContent: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-              {isLoggedIn ? (
-                <Link href="/customer/cart" style={{ color: "#1e40af", textDecoration: "none", fontWeight: 600 }}>
-                  View Cart
-                </Link>
-              ) : (
-                <span style={{ color: "#64748b", fontSize: "0.9rem" }}>
-                  Browse freely. Sign in at checkout to place order.
-                </span>
-              )}
-              <span style={{ color: "#94a3b8" }}>•</span>
-              <span style={{ color: "#334155", fontSize: "0.9rem" }}>
-                Selected: <strong>{selectedServices.length}</strong>
-              </span>
-            </div>
-            {cartNotice && (
-              <p style={{ marginTop: "0.5rem", color: cartNotice === 'Added to cart' ? "#059669" : "#dc2626", fontSize: "0.9rem" }}>
-                {cartNotice}
-              </p>
-            )}
-          </div>
+    <div ref={pageRef} className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="js-book-head mx-auto mb-10 max-w-3xl text-center">
+        <h1 className="text-3xl font-bold tracking-tight text-navy sm:text-4xl">Book Your Service</h1>
+        <p className="mt-3 text-lg text-slate-600">
+          {isLoggedIn
+            ? `Welcome back, ${userInfo.name}! Select your services and schedule a convenient pickup time`
+            : "Select your services and schedule a convenient pickup time"}
+        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-sm">
+          {isLoggedIn ? (
+            <Link href="/customer/cart" className="inline-flex items-center gap-1.5 font-semibold text-primary hover:text-primary-hover">
+              <ShoppingCart className="h-4 w-4" aria-hidden /> View Cart
+            </Link>
+          ) : (
+            <span className="text-slate-500">Browse freely. Sign in at checkout to place order.</span>
+          )}
+          <span className="text-slate-300" aria-hidden>&bull;</span>
+          <span className="text-slate-700">
+            Selected: <strong>{selectedServices.length}</strong>
+          </span>
+          <span className="text-slate-300" aria-hidden>&bull;</span>
+          <a href="tel:+919888477748" className="inline-flex items-center gap-1.5 text-slate-700 hover:text-primary">
+            <Phone className="h-4 w-4" aria-hidden /> +91 98884 77748
+          </a>
         </div>
+        {cartNotice && (
+          <p
+            role="status"
+            className={cn("mt-2 text-sm", cartNotice === "Added to cart" ? "text-accent" : "text-danger")}
+          >
+            {cartNotice}
+          </p>
+        )}
       </div>
 
       <form onSubmit={handleSubmit}>
-        <div style={{ display: "grid", gap: "2rem", gridTemplateColumns: "1fr", maxWidth: "48rem", margin: "0 auto" }}>
-          
-          {/* Service Selection */}
-          <div className="card">
-            <h2 style={{ fontSize: "1.5rem", fontWeight: "600", marginBottom: "1rem", color: "#111827" }}>
-              Select Services
-            </h2>
-            <div style={{ display: "grid", gap: "0.75rem", marginBottom: "1rem" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
-                <input
-                  type="text"
-                  placeholder="Search services by name, category, or keyword"
-                  value={serviceSearch}
-                  onChange={(e) => {
-                    setServiceSearch(e.target.value)
-                    setShowAllServices(false)
-                  }}
-                  style={{
-                    width: "100%",
-                    padding: "0.65rem 0.75rem",
-                    border: "1px solid #d1d5db",
-                    borderRadius: "0.5rem",
-                    outline: "none",
-                    boxSizing: "border-box"
-                  }}
-                />
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => {
-                    setSelectedCategory(e.target.value)
-                    setShowAllServices(false)
-                  }}
-                  style={{ width: "100%", padding: "0.65rem 0.75rem", border: "1px solid #d1d5db", borderRadius: "0.5rem", backgroundColor: "white" }}
-                >
-                  {categories.map((category) => (
-                    <option key={category} value={category}>
-                      {category === "all" ? "All Categories" : category}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={priceFilter}
-                  onChange={(e) => {
-                    setPriceFilter(e.target.value as typeof priceFilter)
-                    setShowAllServices(false)
-                  }}
-                  style={{ width: "100%", padding: "0.65rem 0.75rem", border: "1px solid #d1d5db", borderRadius: "0.5rem", backgroundColor: "white" }}
-                >
-                  <option value="all">Any Price</option>
-                  <option value="under-100">Under INR 100</option>
-                  <option value="under-250">Under INR 250</option>
-                  <option value="under-500">Under INR 500</option>
-                  <option value="above-500">Above INR 500</option>
-                </select>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                  style={{ width: "100%", padding: "0.65rem 0.75rem", border: "1px solid #d1d5db", borderRadius: "0.5rem", backgroundColor: "white" }}
-                >
-                  <option value="relevance">Sort: Relevance</option>
-                  <option value="price-asc">Price: Low to High</option>
-                  <option value="price-desc">Price: High to Low</option>
-                  <option value="name-asc">Name: A to Z</option>
-                </select>
-              </div>
-              <div style={{ fontSize: "0.85rem", color: "#475569" }}>
-                Showing {visibleServices.length} of {filteredServices.length} matching services
-                {filteredServices.length !== services.length ? ` (from ${services.length} total)` : ""}
-              </div>
-            </div>
-            <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
-              {servicesLoading ? (
-                // Loading skeleton
-                Array.from({ length: 6 }).map((_, index) => (
-                  <div
-                    key={index}
-                    style={{
-                      padding: "1rem",
-                      border: "1px solid #e5e7eb",
-                      borderRadius: "0.75rem",
-                      display: 'flex',
-                      gap: 12,
-                      alignItems: 'center',
-                      backgroundColor: "#f9fafb"
-                    }}
-                  >
-                    <div style={{ width: 56, height: 56, borderRadius: 12, background: '#e5e7eb', flexShrink: 0 }}></div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ height: 20, background: '#e5e7eb', borderRadius: 4, marginBottom: 8, width: '70%' }}></div>
-                      <div style={{ height: 16, background: '#e5e7eb', borderRadius: 4, marginBottom: 4, width: '50%' }}></div>
-                      <div style={{ height: 14, background: '#e5e7eb', borderRadius: 4, width: '80%' }}></div>
-                    </div>
-                  </div>
-                ))
-              ) : servicesError ? (
-                // Error state
-                <div style={{ 
-                  gridColumn: '1 / -1', 
-                  textAlign: 'center', 
-                  padding: '2rem',
-                  backgroundColor: '#fef2f2',
-                  border: '1px solid #fecaca',
-                  borderRadius: '0.5rem'
-                }}>
-                  <div style={{ fontSize: "1.5rem", marginBottom: "0.5rem" }}>⚠️</div>
-                  <p style={{ color: "#dc2626", marginBottom: "1rem" }}>
-                    {servicesError}
-                  </p>
-                  <button
-                    onClick={() => window.location.reload()}
-                    style={{
-                      backgroundColor: "#dc2626",
-                      color: "white",
-                      border: "none",
-                      padding: "0.5rem 1rem",
-                      borderRadius: "0.5rem",
-                      cursor: "pointer"
-                    }}
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : services.length === 0 ? (
-                <div style={{
-                  gridColumn: '1 / -1',
-                  textAlign: 'center',
-                  padding: '2rem',
-                  backgroundColor: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '0.5rem'
-                }}>
-                  <p style={{ color: "#334155", marginBottom: "0.5rem", fontWeight: 600 }}>
-                    No services are available right now.
-                  </p>
-                  <p style={{ color: "#64748b", margin: 0, fontSize: "0.9rem" }}>
-                    Please try again later or contact support.
-                  </p>
-                </div>
-              ) : filteredServices.length === 0 ? (
-                <div style={{
-                  gridColumn: '1 / -1',
-                  textAlign: 'center',
-                  padding: '1.5rem',
-                  backgroundColor: '#f8fafc',
-                  border: '1px dashed #cbd5e1',
-                  borderRadius: '0.5rem'
-                }}>
-                  <p style={{ color: "#334155", marginBottom: "0.4rem", fontWeight: 600 }}>
-                    No services match these filters.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setServiceSearch("")
-                      setSelectedCategory("all")
-                      setPriceFilter("all")
-                      setSortBy("relevance")
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+          <div className="space-y-6">
+            {/* Service Selection */}
+            <Card>
+              <h2 className="mb-4 text-xl font-semibold text-navy">Select Services</h2>
+              <div className="mb-4 space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    type="text"
+                    aria-label="Search services"
+                    leftIcon={<Search className="h-4 w-4" aria-hidden />}
+                    placeholder="Search services by name, category, or keyword"
+                    value={serviceSearch}
+                    onChange={(e) => {
+                      setServiceSearch(e.target.value)
                       setShowAllServices(false)
                     }}
-                    style={{
-                      backgroundColor: "white",
-                      color: "#1e40af",
-                      border: "1px solid #1e40af",
-                      borderRadius: "0.45rem",
-                      padding: "0.4rem 0.7rem",
-                      fontSize: "0.82rem",
-                      cursor: "pointer"
+                  />
+                  <Select
+                    aria-label="Category"
+                    value={selectedCategory}
+                    onChange={(e) => {
+                      setSelectedCategory(e.target.value)
+                      setShowAllServices(false)
                     }}
                   >
-                    Clear filters
-                  </button>
+                    {categories.map((category) => (
+                      <option key={category} value={category}>
+                        {category === "all" ? "All Categories" : category}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="Price filter"
+                    value={priceFilter}
+                    onChange={(e) => {
+                      setPriceFilter(e.target.value as typeof priceFilter)
+                      setShowAllServices(false)
+                    }}
+                  >
+                    <option value="all">Any Price</option>
+                    <option value="under-100">Under INR 100</option>
+                    <option value="under-250">Under INR 250</option>
+                    <option value="under-500">Under INR 500</option>
+                    <option value="above-500">Above INR 500</option>
+                  </Select>
+                  <Select
+                    aria-label="Sort services"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  >
+                    <option value="relevance">Sort: Relevance</option>
+                    <option value="price-asc">Price: Low to High</option>
+                    <option value="price-desc">Price: High to Low</option>
+                    <option value="name-asc">Name: A to Z</option>
+                  </Select>
                 </div>
-              ) : (
-                visibleServices.map((service) => (
-                  <div
-                    key={service.id}
-                    onClick={() => handleServiceToggle(service.id)}
-                    style={{
-                      padding: "1rem",
-                      border: selectedServices.includes(service.id) ? "2px solid #1e40af" : "1px solid #e5e7eb",
-                      borderRadius: "0.75rem",
-                      cursor: "pointer",
-                      backgroundColor: selectedServices.includes(service.id) ? "#eff6ff" : "white",
-                      transition: "all 0.2s",
-                      display: 'flex',
-                      gap: 12,
-                      alignItems: 'center'
-                    }}
-                  >
-                    <div style={{ width: 56, height: 56, borderRadius: 12, background: selectedServices.includes(service.id) ? 'linear-gradient(135deg,#e0f2fe,#eff6ff)' : '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      {/* simple service icons */}
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2v6" stroke="#1e40af" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/><path d="M5 8h14v10a2 2 0 01-2 2H7a2 2 0 01-2-2V8z" stroke="#1e40af" strokeWidth="1.2" opacity="0.9"/></svg>
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 6 }}>
-                        <h3 style={{ fontSize: "1.125rem", fontWeight: "600", color: "#1e40af", margin: 0 }}>
-                          {service.name}
-                        </h3>
-                        <span style={{ fontSize: "0.95rem", fontWeight: "600", color: "#059669" }}>
-                          {service.price || `From INR ${getNumericPrice(service)}`}
-                        </span>
-                      </div>
-                      <p style={{ fontSize: "0.875rem", color: "#6b7280", margin: 0 }}>
-                        {service.description}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleAddToCart(service.id)
-                        }}
-                        disabled={addingItemByService[service.id]}
-                        style={{
-                          marginTop: "0.6rem",
-                          backgroundColor: addingItemByService[service.id] ? "#93c5fd" : "#2563eb",
-                          color: "white",
-                          border: "none",
-                          borderRadius: "0.5rem",
-                          padding: "0.45rem 0.75rem",
-                          fontSize: "0.8rem",
-                          fontWeight: 600,
-                          cursor: addingItemByService[service.id] ? "not-allowed" : "pointer"
-                        }}
-                      >
-                        {!isLoggedIn ? "Sign in to add" : addingItemByService[service.id] ? "Adding..." : "Add to cart"}
-                      </button>
-                      {selectedServices.includes(service.id) && (
-                        <div style={{ marginTop: "0.5rem", color: "#1e40af", fontSize: "0.875rem", fontWeight: "500" }}>
-                          ✓ Selected
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-            {!servicesLoading && filteredServices.length > 12 && (
-              <div style={{ marginTop: "1rem", textAlign: "center" }}>
-                <button
-                  type="button"
-                  onClick={() => setShowAllServices((prev) => !prev)}
-                  style={{
-                    backgroundColor: "white",
-                    color: "#1e40af",
-                    border: "1px solid #1e40af",
-                    borderRadius: "0.5rem",
-                    padding: "0.55rem 0.9rem",
-                    fontWeight: 600,
-                    cursor: "pointer"
-                  }}
-                >
-                  {showAllServices
-                    ? "Show fewer services"
-                    : `Show all ${filteredServices.length} services`}
-                </button>
+                <p className="text-sm text-slate-500" aria-live="polite">
+                  Showing {visibleServices.length} of {filteredServices.length} matching services
+                  {filteredServices.length !== services.length ? ` (from ${services.length} total)` : ""}
+                </p>
               </div>
-            )}
-          </div>
 
-          {/* Pickup Information */}
-          <div className="card">
-            <h2 style={{ fontSize: "1.5rem", fontWeight: "600", marginBottom: "1rem", color: "#111827" }}>
-              Pickup Information
-            </h2>
-            <div style={{ display: "grid", gap: "1rem" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "500", color: "#374151", marginBottom: "0.5rem" }}>
-                  Pickup Address *
-                </label>
-                <input
+              {servicesLoading ? (
+                <div className="grid gap-3 sm:grid-cols-2" aria-busy="true">
+                  {Array.from({ length: 6 }).map((_, index) => (
+                    <div key={index} className="flex animate-pulse items-center gap-3 rounded-xl border border-border bg-slate-50 p-4">
+                      <div className="h-12 w-12 shrink-0 rounded-xl bg-slate-200" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-4 w-2/3 rounded bg-slate-200" />
+                        <div className="h-3 w-1/2 rounded bg-slate-200" />
+                        <div className="h-3 w-4/5 rounded bg-slate-200" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : servicesError ? (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-8 text-center" role="alert">
+                  <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-danger" aria-hidden />
+                  <p className="mb-4 text-danger">{servicesError}</p>
+                  <Button variant="danger" onClick={() => window.location.reload()}>
+                    Retry
+                  </Button>
+                </div>
+              ) : services.length === 0 ? (
+                <EmptyState
+                  title="No services are available right now."
+                  description="Please try again later or contact support."
+                />
+              ) : filteredServices.length === 0 ? (
+                <EmptyState
+                  title="No services match these filters."
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setServiceSearch("")
+                        setSelectedCategory("all")
+                        setPriceFilter("all")
+                        setSortBy("relevance")
+                        setShowAllServices(false)
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  }
+                />
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {visibleServices.map((service) => {
+                    const isSelected = selectedServices.includes(service.id)
+                    return (
+                      <div
+                        key={service.id}
+                        onClick={() => handleServiceToggle(service.id)}
+                        className={cn(
+                          "flex cursor-pointer flex-col gap-2 rounded-xl border p-4 transition-colors",
+                          isSelected ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border bg-surface hover:border-slate-300"
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <h3 className="text-base font-semibold text-navy">{service.name}</h3>
+                          <span className="shrink-0 text-sm font-semibold text-accent">
+                            {service.price || `From INR ${getNumericPrice(service)}`}
+                          </span>
+                        </div>
+                        {service.description && <p className="text-sm text-slate-600">{service.description}</p>}
+                        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            aria-pressed={isSelected}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleServiceToggle(service.id)
+                            }}
+                            leftIcon={isSelected ? <Check className="h-4 w-4" aria-hidden /> : undefined}
+                          >
+                            {isSelected ? "Selected" : "Select"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={addingItemByService[service.id]}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleAddToCart(service.id)
+                            }}
+                          >
+                            {!isLoggedIn ? "Sign in to add" : addingItemByService[service.id] ? "Adding..." : "Add to cart"}
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {!servicesLoading && filteredServices.length > 12 && (
+                <div className="mt-4 text-center">
+                  <Button variant="secondary" onClick={() => setShowAllServices((prev) => !prev)}>
+                    {showAllServices ? "Show fewer services" : `Show all ${filteredServices.length} services`}
+                  </Button>
+                </div>
+              )}
+            </Card>
+
+            {/* Pickup Information */}
+            <Card>
+              <h2 className="mb-4 text-xl font-semibold text-navy">Pickup Information</h2>
+              <div className="grid gap-4">
+                <Input
                   type="text"
+                  label="Pickup Address *"
                   name="pickupAddress"
                   value={formData.pickupAddress}
                   onChange={handleInputChange}
                   placeholder="Enter your pickup address"
-                  style={{
-                    width: "100%",
-                    padding: "0.75rem",
-                    border: "1px solid #d1d5db",
-                    borderRadius: "0.5rem",
-                    outline: "none",
-                    boxSizing: "border-box"
-                  }}
                   required
                 />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "500", color: "#374151", marginBottom: "0.5rem" }}>
-                    Pickup Date *
-                  </label>
-                  <input
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
                     type="date"
+                    label="Pickup Date *"
                     name="pickupDate"
                     value={formData.pickupDate}
                     onChange={handleInputChange}
-                    style={{
-                      width: "100%",
-                      padding: "0.75rem",
-                      border: "1px solid #d1d5db",
-                      borderRadius: "0.5rem",
-                      outline: "none",
-                      boxSizing: "border-box"
-                    }}
                     required
                   />
-                </div>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "500", color: "#374151", marginBottom: "0.5rem" }}>
-                    Pickup Time *
-                  </label>
-                  <select
+                  <Select
+                    label="Pickup Time *"
                     name="pickupTime"
                     value={formData.pickupTime}
                     onChange={(e) => handleInputChange(e as any)}
-                    style={{
-                      width: "100%",
-                      padding: "0.75rem",
-                      border: "1px solid #d1d5db",
-                      borderRadius: "0.5rem",
-                      outline: "none",
-                      backgroundColor: "white",
-                      boxSizing: "border-box"
-                    }}
                     required
                   >
                     <option value="">Select time</option>
@@ -605,140 +516,92 @@ export default function BookServicePage() {
                     <option value="15:00">3:00 PM</option>
                     <option value="16:00">4:00 PM</option>
                     <option value="17:00">5:00 PM</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
-            </div>
-          </div>
+            </Card>
 
-          {/* Delivery Information */}
-          <div className="card">
-            <h2 style={{ fontSize: "1.5rem", fontWeight: "600", marginBottom: "1rem", color: "#111827" }}>
-              Delivery Information
-            </h2>
-            <div>
-              <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "500", color: "#374151", marginBottom: "0.5rem" }}>
-                Delivery Address
-              </label>
-              <input
+            {/* Delivery Information */}
+            <Card>
+              <h2 className="mb-4 text-xl font-semibold text-navy">Delivery Information</h2>
+              <Input
                 type="text"
+                label="Delivery Address"
                 name="deliveryAddress"
                 value={formData.deliveryAddress}
                 onChange={handleInputChange}
                 placeholder="Same as pickup address or enter different address"
-                style={{
-                  width: "100%",
-                  padding: "0.75rem",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "0.5rem",
-                  outline: "none",
-                  boxSizing: "border-box"
-                }}
+                hint="Leave blank to use the same address as pickup"
               />
-              <p style={{ fontSize: "0.75rem", color: "#6b7280", marginTop: "0.25rem" }}>
-                Leave blank to use the same address as pickup
-              </p>
-            </div>
-          </div>
+            </Card>
 
-          {/* Special Instructions */}
-          <div className="card">
-            <h2 style={{ fontSize: "1.5rem", fontWeight: "600", marginBottom: "1rem", color: "#111827" }}>
-              Special Instructions
-            </h2>
-            <div>
-              <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "500", color: "#374151", marginBottom: "0.5rem" }}>
+            {/* Special Instructions */}
+            <Card>
+              <h2 className="mb-4 text-xl font-semibold text-navy">Special Instructions</h2>
+              <label htmlFor="specialInstructions" className="mb-1.5 block text-sm font-medium text-navy">
                 Additional Notes (Optional)
               </label>
               <textarea
+                id="specialInstructions"
                 name="specialInstructions"
                 value={formData.specialInstructions}
                 onChange={handleInputChange}
                 placeholder="Any special care instructions, stain details, or other notes..."
                 rows={4}
-                style={{
-                  width: "100%",
-                  padding: "0.75rem",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "0.5rem",
-                  outline: "none",
-                  resize: "vertical",
-                  boxSizing: "border-box"
-                }}
+                className={cn(textareaClass, "resize-y")}
               />
-            </div>
+            </Card>
           </div>
 
-          {/* Submit Button */}
-          <div style={{ textAlign: "center" }}>
-            {isLoggedIn ? (
-              // Logged in user - show booking button
-              <div>
-                <button
-                  type="submit"
-                  className="btn-primary"
-                  style={{ 
-                    fontSize: "1.125rem",
-                    padding: "1rem 2rem",
-                    minWidth: "200px"
-                  }}
-                >
-                  Book Now
-                </button>
-                <p style={{ 
-                  fontSize: "0.875rem", 
-                  color: "#6b7280", 
-                  marginTop: "1rem" 
-                }}>
-                  You will receive a confirmation email with tracking details
-                </p>
+          {/* Summary */}
+          <aside className="lg:sticky lg:top-24">
+            <Card>
+              <h2 className="mb-3 text-xl font-semibold text-navy">Booking Summary</h2>
+              {selectedList.length === 0 ? (
+                <p className="text-sm text-slate-500">No services selected yet.</p>
+              ) : (
+                <ul className="mb-3 divide-y divide-border text-sm">
+                  {selectedList.map((service) => (
+                    <li key={service.id} className="flex items-start justify-between gap-3 py-2">
+                      <span className="text-navy">{service.name}</span>
+                      <span className="shrink-0 text-slate-600">
+                        {service.price || `From INR ${getNumericPrice(service)}`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mb-4 flex items-center justify-between text-sm">
+                <span className="text-slate-600">Services selected</span>
+                <Badge tone="primary">{selectedServices.length}</Badge>
               </div>
-            ) : (
-              // Not logged in - show sign in/sign up prompt
-              <div>
-                <div style={{ 
-                  padding: "1rem", 
-                  backgroundColor: "#fef3c7", 
-                  border: "1px solid #fbbf24", 
-                  borderRadius: "0.5rem", 
-                  marginBottom: "1rem",
-                  fontSize: "0.875rem",
-                  color: "#92400e"
-                }}>
-                  <strong>Note:</strong> You need to sign in or create an account to complete your booking.
+
+              {isLoggedIn ? (
+                <div>
+                  <Button type="submit" size="lg" className="w-full">
+                    Book Now
+                  </Button>
+                  <p className="mt-3 text-center text-sm text-slate-500">
+                    You will receive a confirmation email with tracking details
+                  </p>
                 </div>
-                
-                <div style={{ display: "flex", gap: "1rem", justifyContent: "center", flexWrap: "wrap" }}>
-                  <Link 
-                    href="/auth/signup" 
-                    className="btn-primary"
-                    style={{ 
-                      textDecoration: "none", 
-                      fontSize: "1rem",
-                      padding: "0.75rem 1.5rem"
-                    }}
-                  >
-                    Sign Up to Book
-                  </Link>
-                  <Link 
-                    href="/auth/signin" 
-                    style={{ 
-                      backgroundColor: "transparent",
-                      color: "#1e40af",
-                      border: "1px solid #1e40af",
-                      fontWeight: "500",
-                      padding: "0.75rem 1.5rem",
-                      borderRadius: "0.5rem",
-                      textDecoration: "none",
-                      fontSize: "1rem"
-                    }}
-                  >
-                    Sign In
-                  </Link>
+              ) : (
+                <div>
+                  <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+                    <strong>Note:</strong> You need to sign in or create an account to complete your booking.
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <Link href="/auth/signup" className={buttonStyles({ variant: "primary", size: "md" })}>
+                      Sign Up to Book
+                    </Link>
+                    <Link href="/auth/signin" className={buttonStyles({ variant: "secondary", size: "md" })}>
+                      Sign In
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </Card>
+          </aside>
         </div>
       </form>
     </div>
@@ -759,7 +622,7 @@ export default function BookServicePage() {
 
   // If not logged in, show standalone page
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-background">
       {/* Header is provided globally via src/components/Header and included in layout.tsx */}
       {bookingForm}
     </div>

@@ -20,11 +20,11 @@ export default function CustomerLayout({ children }: { children: ReactNode }) {
   }, [router, session, status])
 
   if (status === "loading") {
-    return <div style={{ padding: "2rem", color: "#64748b" }}>Loading...</div>
+    return <div className="p-8 text-slate-500">Loading...</div>
   }
 
   if (!session?.user || session.user.role !== "CUSTOMER") {
-    return <div style={{ padding: "2rem", color: "#64748b" }}>Redirecting...</div>
+    return <div className="p-8 text-slate-500">Redirecting...</div>
   }
 
   return <>{children}</>

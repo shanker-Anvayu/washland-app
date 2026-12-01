@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google'
 import AuthProvider from '@/components/AuthProvider'
 import { ToastProvider } from '@/components/ToastProvider'
 import Header from '@/components/Header'
+import SmoothScroll from '@/components/SmoothScroll'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -85,6 +86,7 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <meta name="theme-color" content="#1e40af" />
+        <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="Washland" />
@@ -101,6 +103,7 @@ export default function RootLayout({
         <div style={{ position: 'relative', zIndex: 1 }}>
           <AuthProvider>
             <ToastProvider>
+              <SmoothScroll />
               <Header />
               {children}
             </ToastProvider>

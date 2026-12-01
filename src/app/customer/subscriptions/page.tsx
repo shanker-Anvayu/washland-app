@@ -1,10 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { CreditCard } from "lucide-react"
 import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
 import { useToast } from "@/components/ToastProvider"
 import { payWithRazorpay } from "@/lib/payments/client"
+import { Badge, Button, Card, EmptyState, Modal, buttonStyles, type BadgeTone } from "@/components/ui"
+import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
 
 type Subscription = {
   id: string
@@ -21,6 +24,7 @@ type Subscription = {
     billingCycle: string
     price: number
     currency: string
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     benefitsJson: any
   } | null
   store: {
@@ -33,18 +37,32 @@ type Subscription = {
 
 export default function CustomerSubscriptionsPage() {
   const toast = useToast()
+  const pageRef = useRef<HTMLDivElement>(null)
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState("")
   const [userName, setUserName] = useState("")
   const [processingId, setProcessingId] = useState<string | null>(null)
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null)
 
   useEffect(() => {
     setUserEmail(localStorage.getItem("userEmail") || "")
     setUserName(localStorage.getItem("userName") || "Customer")
     void fetchSubscriptions()
   }, [])
+
+  useGSAP(
+    () => {
+      if (loading) return
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from("[data-anim]", { y: 14, opacity: 0, duration: 0.4, stagger: 0.08, ease: "power2.out", clearProps: "all" })
+      })
+      return () => mm.revert()
+    },
+    { scope: pageRef, dependencies: [loading, subscriptions.length] }
+  )
 
   const fetchSubscriptions = async () => {
     try {
@@ -86,10 +104,8 @@ export default function CustomerSubscriptionsPage() {
     }
   }
 
+  // Confirmation is handled by the Modal below; this runs only once the customer confirms.
   const cancelSubscription = async (id: string) => {
-    const confirmed = window.confirm("Cancel this subscription?")
-    if (!confirmed) return
-
     try {
       setProcessingId(id)
       const response = await fetch(`/api/customer/subscriptions/${id}/cancel`, {
@@ -124,98 +140,80 @@ export default function CustomerSubscriptionsPage() {
     }
   }
 
+  const confirmCancel = () => {
+    const id = confirmCancelId
+    setConfirmCancelId(null)
+    if (id) void cancelSubscription(id)
+  }
+
   return (
     <CustomerDashboardLayout currentPage="subscriptions" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: "1050px", margin: "0 auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
+      <div ref={pageRef} className="mx-auto max-w-5xl">
+        <div data-anim className="mb-6 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 style={{ margin: 0, fontSize: "2rem", color: "#111827" }}>My Subscriptions</h1>
-            <p style={{ marginTop: "0.4rem", color: "#6b7280" }}>Track plan status, renewals, and cancellations.</p>
+            <h1 className="text-2xl font-bold text-navy sm:text-3xl">My Subscriptions</h1>
+            <p className="mt-1 text-sm text-slate-500">Track plan status, renewals, and cancellations.</p>
           </div>
-          <Link href="/pricing" style={{ color: "white", textDecoration: "none", backgroundColor: "#2563eb", borderRadius: "0.5rem", padding: "0.65rem 1rem", fontWeight: 600 }}>
+          <Link href="/pricing" className={buttonStyles({ variant: "primary" })}>
             Browse Plans
           </Link>
         </div>
 
         {error && (
-          <div style={{ marginBottom: "1rem", backgroundColor: "#fef2f2", color: "#b91c1c", borderRadius: "0.5rem", padding: "0.75rem 1rem" }}>
+          <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-danger">
             {error}
           </div>
         )}
 
         {loading ? (
-          <div style={{ backgroundColor: "white", border: "1px solid #e5e7eb", borderRadius: "0.75rem", padding: "2rem", color: "#6b7280", textAlign: "center" }}>
-            Loading subscriptions...
-          </div>
+          <Card className="py-10 text-center text-slate-500" role="status">Loading subscriptions...</Card>
         ) : subscriptions.length === 0 ? (
-          <div style={{ backgroundColor: "white", border: "1px solid #e5e7eb", borderRadius: "0.75rem", padding: "2rem", color: "#6b7280", textAlign: "center" }}>
-            You do not have any subscriptions yet.
-          </div>
+          <EmptyState
+            title="You do not have any subscriptions yet."
+            icon={<CreditCard className="h-6 w-6" />}
+            action={
+              <Link href="/pricing" className={buttonStyles({ variant: "primary" })}>
+                Browse Plans
+              </Link>
+            }
+          />
         ) : (
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className="grid gap-4">
             {subscriptions.map((subscription) => {
-              const benefits = Array.isArray(subscription.plan?.benefitsJson)
-                ? subscription.plan?.benefitsJson
-                : []
+              const benefits = Array.isArray(subscription.plan?.benefitsJson) ? subscription.plan?.benefitsJson : []
 
-              const canCancel =
-                subscription.status === "ACTIVE" || subscription.status === "PAYMENT_PENDING"
+              const canCancel = subscription.status === "ACTIVE" || subscription.status === "PAYMENT_PENDING"
+              const busy = processingId === subscription.id
 
               return (
-                <div key={subscription.id} style={{ backgroundColor: "white", border: "1px solid #e5e7eb", borderRadius: "0.75rem", padding: "1rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem" }}>
-                    <div>
-                      <h3 style={{ margin: 0, fontSize: "1.1rem", color: "#111827" }}>
-                        {subscription.plan?.name || "Plan"}
-                      </h3>
-                      <p style={{ marginTop: "0.35rem", marginBottom: 0, color: "#6b7280" }}>
-                        {subscription.plan?.description || "No description"}
-                      </p>
+                <Card key={subscription.id} data-anim>
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <h2 className="text-lg font-semibold text-navy">{subscription.plan?.name || "Plan"}</h2>
+                      <p className="mt-1 text-sm text-slate-500">{subscription.plan?.description || "No description"}</p>
                     </div>
-                    <span
-                      style={{
-                        borderRadius: "999px",
-                        padding: "0.25rem 0.65rem",
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                        backgroundColor: statusColor(subscription.status).bg,
-                        color: statusColor(subscription.status).fg,
-                      }}
-                    >
-                      {labelize(subscription.status)}
-                    </span>
+                    <Badge tone={statusTone(subscription.status)}>{labelize(subscription.status)}</Badge>
                   </div>
 
-                  <div style={{ marginTop: "0.9rem", display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", fontSize: "0.9rem", color: "#374151" }}>
-                    <div>
-                      <strong>Price:</strong>{" "}
-                      {subscription.plan
-                        ? `${subscription.plan.currency} ${subscription.plan.price.toFixed(2)}`
-                        : "-"}
-                    </div>
-                    <div>
-                      <strong>Cycle:</strong> {labelize(subscription.plan?.billingCycle || "-")}
-                    </div>
-                    <div>
-                      <strong>Store:</strong>{" "}
+                  <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                    <Detail label="Price">
+                      {subscription.plan ? `${subscription.plan.currency} ${subscription.plan.price.toFixed(2)}` : "-"}
+                    </Detail>
+                    <Detail label="Cycle">{labelize(subscription.plan?.billingCycle || "-")}</Detail>
+                    <Detail label="Store">
                       {subscription.store
                         ? `${subscription.store.name}${subscription.store.city ? ` (${subscription.store.city})` : ""}`
                         : "Unassigned"}
-                    </div>
-                    <div>
-                      <strong>Auto Renew:</strong> {subscription.autoRenew ? "Enabled" : "Disabled"}
-                    </div>
-                    <div>
-                      <strong>Start:</strong> {new Date(subscription.startAt).toLocaleDateString()}
-                    </div>
-                    <div>
-                      <strong>Renew:</strong>{" "}
+                    </Detail>
+                    <Detail label="Auto Renew">{subscription.autoRenew ? "Enabled" : "Disabled"}</Detail>
+                    <Detail label="Start">{new Date(subscription.startAt).toLocaleDateString()}</Detail>
+                    <Detail label="Renew">
                       {subscription.renewAt ? new Date(subscription.renewAt).toLocaleDateString() : "-"}
-                    </div>
-                  </div>
+                    </Detail>
+                  </dl>
 
                   {benefits.length > 0 && (
-                    <ul style={{ marginTop: "0.8rem", marginBottom: 0, color: "#374151" }}>
+                    <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-slate-700">
                       {benefits.map((benefit: string, index: number) => (
                         <li key={`${subscription.id}-benefit-${index}`}>{benefit}</li>
                       ))}
@@ -223,48 +221,50 @@ export default function CustomerSubscriptionsPage() {
                   )}
 
                   {canCancel && (
-                    <div style={{ marginTop: "0.9rem", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
                       {subscription.status === "PAYMENT_PENDING" && (
-                        <button
-                          onClick={() => paySubscription(subscription.id)}
-                          disabled={processingId === subscription.id}
-                          style={{
-                            border: "none",
-                            backgroundColor: processingId === subscription.id ? "#93c5fd" : "#1e40af",
-                            color: "white",
-                            borderRadius: "0.45rem",
-                            padding: "0.55rem 0.85rem",
-                            cursor: processingId === subscription.id ? "not-allowed" : "pointer",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {processingId === subscription.id ? "Processing..." : "Pay now"}
-                        </button>
+                        <Button onClick={() => paySubscription(subscription.id)} loading={busy}>
+                          {busy ? "Processing..." : "Pay now"}
+                        </Button>
                       )}
-                      <button
-                        onClick={() => cancelSubscription(subscription.id)}
-                        disabled={processingId === subscription.id}
-                        style={{
-                          border: "none",
-                          backgroundColor: processingId === subscription.id ? "#fca5a5" : "#dc2626",
-                          color: "white",
-                          borderRadius: "0.45rem",
-                          padding: "0.55rem 0.85rem",
-                          cursor: processingId === subscription.id ? "not-allowed" : "pointer",
-                          fontWeight: 600,
-                        }}
-                      >
-                        {processingId === subscription.id ? "Cancelling..." : "Cancel Subscription"}
-                      </button>
+                      <Button variant="danger" onClick={() => setConfirmCancelId(subscription.id)} loading={busy}>
+                        {busy ? "Cancelling..." : "Cancel Subscription"}
+                      </Button>
                     </div>
                   )}
-                </div>
+                </Card>
               )
             })}
           </div>
         )}
       </div>
+
+      <Modal
+        open={confirmCancelId !== null}
+        onClose={() => setConfirmCancelId(null)}
+        title="Cancel this subscription?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmCancelId(null)}>
+              Keep Subscription
+            </Button>
+            <Button variant="danger" onClick={confirmCancel}>
+              Cancel Subscription
+            </Button>
+          </>
+        }
+      />
     </CustomerDashboardLayout>
+  )
+}
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-0.5 text-navy">{children}</dd>
+    </div>
   )
 }
 
@@ -275,10 +275,10 @@ function labelize(value: string) {
     .join(" ")
 }
 
-function statusColor(status: Subscription["status"]) {
-  if (status === "ACTIVE") return { bg: "#dcfce7", fg: "#166534" }
-  if (status === "PAYMENT_PENDING") return { bg: "#ffedd5", fg: "#9a3412" }
-  if (status === "CANCELLED") return { bg: "#fee2e2", fg: "#991b1b" }
-  if (status === "EXPIRED") return { bg: "#e5e7eb", fg: "#374151" }
-  return { bg: "#e0e7ff", fg: "#3730a3" }
+function statusTone(status: Subscription["status"]): BadgeTone {
+  if (status === "ACTIVE") return "success"
+  if (status === "PAYMENT_PENDING") return "warning"
+  if (status === "CANCELLED") return "danger"
+  if (status === "EXPIRED") return "neutral"
+  return "primary"
 }

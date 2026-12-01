@@ -1,9 +1,12 @@
 "use client"
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDownLeft, ArrowUpRight, Clock, Receipt, Wallet } from 'lucide-react'
 import { useToast } from '@/components/ToastProvider'
 import { payWithRazorpay } from '@/lib/payments/client'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { Badge, Button, Card, CardHeader, EmptyState, Input, StatCard, type BadgeTone } from '@/components/ui'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
 
 interface WalletTransaction {
   id: string
@@ -22,8 +25,17 @@ interface WalletPayload {
   transactions: WalletTransaction[]
 }
 
+function statusTone(status: string): BadgeTone {
+  const s = status.toUpperCase()
+  if (['COMPLETED', 'SUCCESS', 'PAID', 'CAPTURED', 'POSTED'].includes(s)) return 'success'
+  if (s === 'PENDING') return 'warning'
+  if (['FAILED', 'CANCELLED', 'REJECTED'].includes(s)) return 'danger'
+  return 'neutral'
+}
+
 export default function CustomerWalletPage() {
   const toast = useToast()
+  const pageRef = useRef<HTMLDivElement>(null)
   const [userEmail, setUserEmail] = useState('')
   const [userName, setUserName] = useState('Customer')
   const [loading, setLoading] = useState(true)
@@ -36,6 +48,18 @@ export default function CustomerWalletPage() {
     setUserName(localStorage.getItem('userName') || 'Customer')
     void loadWallet()
   }, [])
+
+  useGSAP(
+    () => {
+      if (loading) return
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from('[data-anim]', { y: 14, opacity: 0, duration: 0.4, stagger: 0.08, ease: 'power2.out', clearProps: 'all' })
+      })
+      return () => mm.revert()
+    },
+    { scope: pageRef, dependencies: [loading] }
+  )
 
   async function loadWallet() {
     try {
@@ -99,84 +123,90 @@ export default function CustomerWalletPage() {
 
   return (
     <CustomerDashboardLayout currentPage="wallet" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: 1000 }}>
-        <div style={{ marginBottom: '1.5rem' }}>
-          <h1 style={{ margin: 0, color: '#111827', fontSize: '2rem', fontWeight: 700 }}>Wallet</h1>
-          <p style={{ color: '#6b7280', marginTop: '0.35rem' }}>Balance, top-up requests, and transaction history</p>
+      <div ref={pageRef} className="mx-auto max-w-5xl">
+        <div data-anim className="mb-6">
+          <h1 className="text-2xl font-bold text-navy sm:text-3xl">Wallet</h1>
+          <p className="mt-1 text-sm text-slate-500">Balance, top-up requests, and transaction history</p>
         </div>
 
         {loading ? (
-          <Panel title="Loading">Loading wallet data...</Panel>
+          <Card className="py-10 text-center text-slate-500" role="status">Loading wallet data...</Card>
         ) : (
-          <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
-              <StatsCard title="Wallet Balance" value={(wallet?.walletBalance ?? 0).toFixed(2)} prefix="INR " color="#10b981" />
-              <StatsCard title="Pending Topups" value={(wallet?.pendingTopups ?? 0).toFixed(2)} prefix="INR " color="#f59e0b" />
-              <StatsCard title="Total Spent" value={(wallet?.totalSpent ?? 0).toFixed(2)} prefix="INR " color="#8b5cf6" />
+          <div className="space-y-6">
+            <section data-anim className="rounded-xl bg-gradient-to-br from-primary to-primary-hover p-6 text-white shadow-sm">
+              <div className="flex items-center gap-2 text-sm font-medium text-sky-100">
+                <Wallet className="h-4 w-4" aria-hidden />
+                Wallet Balance
+              </div>
+              <p className="mt-2 text-4xl font-bold tracking-tight">INR {(wallet?.walletBalance ?? 0).toFixed(2)}</p>
+            </section>
+
+            <div data-anim className="grid gap-4 sm:grid-cols-2">
+              <StatCard label="Pending Topups" value={`INR ${(wallet?.pendingTopups ?? 0).toFixed(2)}`} icon={<Clock className="h-5 w-5" />} />
+              <StatCard label="Total Spent" value={`INR ${(wallet?.totalSpent ?? 0).toFixed(2)}`} icon={<Receipt className="h-5 w-5" />} />
             </div>
 
-            <Panel title="Request Wallet Topup">
-              <form onSubmit={requestTopup} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                <input
-                  type="number"
-                  min="10"
-                  step="0.01"
-                  value={amount}
-                  onChange={(event) => setAmount(event.target.value)}
-                  placeholder="Amount"
-                  style={{ flex: 1, minWidth: 220, border: '1px solid #d1d5db', borderRadius: 8, padding: '0.65rem' }}
-                />
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  style={{ border: 'none', borderRadius: 8, padding: '0.65rem 1rem', background: '#2563eb', color: 'white', cursor: submitting ? 'not-allowed' : 'pointer' }}
-                >
-                  {submitting ? 'Submitting...' : 'Create Topup Request'}
-                </button>
-              </form>
-              <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.5rem' }}>
-                Payment integration is pending. Topup requests are recorded as PENDING transactions.
-              </div>
-            </Panel>
-
-            <Panel title="Recent Wallet Transactions">
-              {transactions.length === 0 ? (
-                <div style={{ color: '#6b7280' }}>No transactions yet.</div>
-              ) : (
-                <div style={{ display: 'grid', gap: '0.55rem' }}>
-                  {transactions.map((transaction) => (
-                    <div key={transaction.id} style={{ background: '#f8fafc', borderRadius: 8, padding: '0.7rem' }}>
-                      <div style={{ fontWeight: 600, color: '#111827' }}>
-                        {transaction.type === 'DEBIT' ? '-' : '+'} INR {transaction.amount.toFixed(2)}
-                      </div>
-                      <div style={{ color: '#64748b', fontSize: '0.86rem' }}>{transaction.source} ({transaction.status})</div>
-                      <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>{new Date(transaction.createdAt).toLocaleString()}</div>
-                    </div>
-                  ))}
+            <Card data-anim>
+              <CardHeader title="Request Wallet Topup" />
+              <form onSubmit={requestTopup} className="flex flex-wrap items-start gap-3">
+                <div className="min-w-52 flex-1">
+                  <Input
+                    aria-label="Amount"
+                    type="number"
+                    min="10"
+                    step="0.01"
+                    value={amount}
+                    onChange={(event) => setAmount(event.target.value)}
+                    placeholder="Amount"
+                  />
                 </div>
+                <Button type="submit" loading={submitting}>
+                  {submitting ? 'Submitting...' : 'Create Topup Request'}
+                </Button>
+              </form>
+            </Card>
+
+            <Card data-anim padding="none">
+              <div className="p-5 pb-0">
+                <CardHeader title="Recent Wallet Transactions" />
+              </div>
+              {transactions.length === 0 ? (
+                <div className="px-5 pb-5">
+                  <EmptyState title="No transactions yet." icon={<Receipt className="h-6 w-6" />} />
+                </div>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {transactions.map((transaction) => {
+                    const debit = transaction.type === 'DEBIT'
+                    return (
+                      <li key={transaction.id} className="flex items-center gap-3 px-5 py-3">
+                        <span
+                          className={
+                            debit
+                              ? 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-danger'
+                              : 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-accent'
+                          }
+                          aria-hidden
+                        >
+                          {debit ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownLeft className="h-4 w-4" />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-navy">
+                            {debit ? '-' : '+'} INR {transaction.amount.toFixed(2)}
+                          </div>
+                          <div className="truncate text-sm text-slate-500">{transaction.source}</div>
+                          <div className="text-xs text-slate-400">{new Date(transaction.createdAt).toLocaleString()}</div>
+                        </div>
+                        <Badge tone={statusTone(transaction.status)}>{transaction.status}</Badge>
+                      </li>
+                    )
+                  })}
+                </ul>
               )}
-            </Panel>
-          </>
+            </Card>
+          </div>
         )}
       </div>
     </CustomerDashboardLayout>
-  )
-}
-
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: 12, padding: '1rem', marginBottom: '1rem' }}>
-      <h2 style={{ margin: '0 0 0.7rem 0', color: '#0f172a', fontSize: '1rem' }}>{title}</h2>
-      {children}
-    </section>
-  )
-}
-
-function StatsCard({ title, value, prefix = '', color }: { title: string; value: string; prefix?: string; color: string }) {
-  return (
-    <div style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: 12, padding: '1rem' }}>
-      <div style={{ color: '#64748b', fontSize: '0.82rem' }}>{title}</div>
-      <div style={{ color, fontSize: '1.5rem', fontWeight: 700 }}>{prefix}{value}</div>
-    </div>
   )
 }

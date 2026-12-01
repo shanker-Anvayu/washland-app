@@ -1,9 +1,12 @@
 "use client"
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { Badge, Button, Card, CardHeader, EmptyState, Input, StatCard, cn } from '@/components/ui'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
+import { CheckCircle2, Clock, Copy, IndianRupee, Loader2, Lightbulb, Mail, MessageCircle, Users, XCircle } from 'lucide-react'
 
 interface ReferralData {
   referralCode: string
@@ -34,6 +37,7 @@ interface BonusInfo {
 export default function CustomerReferralsPage() {
   const router = useRouter()
   const toast = useToast()
+  const rootRef = useRef<HTMLDivElement>(null)
   const [referralData, setReferralData] = useState<ReferralData | null>(null)
   const [loading, setLoading] = useState(true)
   const [sharing, setSharing] = useState(false)
@@ -42,12 +46,23 @@ export default function CustomerReferralsPage() {
   const [newReferralEmail, setNewReferralEmail] = useState('')
   const [sendingInvite, setSendingInvite] = useState(false)
 
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from('[data-anim="ref"]', { y: 16, opacity: 0, duration: 0.45, stagger: 0.07, ease: 'power2.out', clearProps: 'all' })
+      })
+      return () => mm.revert()
+    },
+    { scope: rootRef, dependencies: [loading] }
+  )
+
   useEffect(() => {
     const email = localStorage.getItem('userEmail') || ''
     const name = localStorage.getItem('userName') || 'Customer'
     setUserEmail(email)
     setUserName(name)
-    
+
     fetchReferralData()
   }, [])
 
@@ -93,12 +108,12 @@ export default function CustomerReferralsPage() {
           await navigator.clipboard.writeText(shareText)
           toast.success('Success', 'Referral text copied to clipboard!')
           break
-        
+
         case 'whatsapp':
           const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`
           window.open(whatsappUrl, '_blank')
           break
-        
+
         case 'email':
           const mailtoUrl = `mailto:?subject=Join Washland with my referral&body=${encodeURIComponent(shareText)}`
           window.open(mailtoUrl, '_blank')
@@ -114,7 +129,7 @@ export default function CustomerReferralsPage() {
 
   const sendInvite = async (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!newReferralEmail) {
       toast.error('Error', 'Please enter an email address')
       return
@@ -132,8 +147,8 @@ export default function CustomerReferralsPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ 
-          email: newReferralEmail 
+        body: JSON.stringify({
+          email: newReferralEmail
         })
       })
 
@@ -156,437 +171,143 @@ export default function CustomerReferralsPage() {
   if (loading) {
     return (
       <CustomerDashboardLayout currentPage="referrals" userEmail={userEmail} userName={userName}>
-        <div style={{ 
-          display: 'flex', 
-          justifyContent: 'center', 
-          alignItems: 'center', 
-          minHeight: '50vh' 
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ 
-              width: '40px', 
-              height: '40px', 
-              border: '4px solid #e5e7eb', 
-              borderTop: '4px solid #3b82f6',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              margin: '0 auto 1rem'
-            }} />
-            <p style={{ color: '#6b7280' }}>Loading referral data...</p>
-          </div>
+        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-slate-500" role="status">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden />
+          <p className="text-sm">Loading referral data...</p>
         </div>
       </CustomerDashboardLayout>
     )
   }
 
+  const statusTone = (s: ReferralRecord['status']) => (s === 'COMPLETED' ? 'success' : s === 'PENDING' ? 'warning' : 'danger')
+
   return (
     <CustomerDashboardLayout currentPage="referrals" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: '1000px' }}>
-        {/* Header */}
-        <div style={{ marginBottom: '2rem' }}>
-          <h1 style={{ 
-            fontSize: '2rem', 
-            fontWeight: 'bold', 
-            color: '#111827',
-            marginBottom: '0.5rem'
-          }}>
-            Refer Friends & Earn
-          </h1>
-          <p style={{ color: '#6b7280' }}>
-            Share Washland with friends and earn rewards for every successful referral
-          </p>
+      <div ref={rootRef} className="mx-auto max-w-5xl space-y-6">
+        <div data-anim="ref">
+          <h1 className="text-2xl font-bold text-navy">Refer Friends &amp; Earn</h1>
+          <p className="text-sm text-slate-500">Share Washland with friends and earn rewards for every successful referral</p>
         </div>
 
-        {/* Stats Overview */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6',
-            textAlign: 'center'
-          }}>
-            <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>👥</div>
-            <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#3b82f6', marginBottom: '0.25rem' }}>
-              {referralData?.totalReferrals || 0}
-            </div>
-            <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>Total Referrals</div>
-          </div>
-
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6',
-            textAlign: 'center'
-          }}>
-            <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>✅</div>
-            <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#10b981', marginBottom: '0.25rem' }}>
-              {referralData?.successfulReferrals || 0}
-            </div>
-            <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>Successful</div>
-          </div>
-
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6',
-            textAlign: 'center'
-          }}>
-            <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>⏳</div>
-            <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#f59e0b', marginBottom: '0.25rem' }}>
-              {referralData?.pendingReferrals || 0}
-            </div>
-            <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>Pending</div>
-          </div>
-
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6',
-            textAlign: 'center'
-          }}>
-            <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>💰</div>
-            <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#8b5cf6', marginBottom: '0.25rem' }}>
-              ₹{referralData?.totalEarnings || 0}
-            </div>
-            <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>Total Earned</div>
-          </div>
+        <div data-anim="ref" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <StatCard label="Total Referrals" value={referralData?.totalReferrals || 0} icon={<Users className="h-5 w-5" />} />
+          <StatCard label="Successful" value={referralData?.successfulReferrals || 0} icon={<CheckCircle2 className="h-5 w-5" />} />
+          <StatCard label="Pending" value={referralData?.pendingReferrals || 0} icon={<Clock className="h-5 w-5" />} />
+          <StatCard label="Total Earned" value={`₹${referralData?.totalEarnings || 0}`} icon={<IndianRupee className="h-5 w-5" />} />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '2rem' }}>
-          {/* Referral Code & Sharing */}
-          <div style={{
-            backgroundColor: 'white',
-            padding: '2rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <h2 style={{ 
-              fontSize: '1.25rem', 
-              fontWeight: '600', 
-              color: '#111827',
-              marginBottom: '1.5rem'
-            }}>
-              Your Referral Code
-            </h2>
-
-            <div style={{
-              backgroundColor: '#f8fafc',
-              padding: '1.5rem',
-              borderRadius: '8px',
-              border: '2px dashed #3b82f6',
-              textAlign: 'center',
-              marginBottom: '1.5rem'
-            }}>
-              <div style={{
-                fontSize: '2rem',
-                fontWeight: 'bold',
-                color: '#3b82f6',
-                fontFamily: 'monospace',
-                letterSpacing: '2px',
-                marginBottom: '0.5rem'
-              }}>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card data-anim="ref" padding="lg">
+            <CardHeader title="Your Referral Code" />
+            <div className="mb-5 rounded-lg border-2 border-dashed border-primary bg-background p-5 text-center">
+              <div className="font-mono text-2xl font-bold tracking-widest text-primary break-all">
                 {referralData?.referralCode || 'LOADING...'}
               </div>
-              <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>
-                Share this code with friends
-              </div>
+              <p className="mt-1 text-sm text-slate-500">Share this code with friends</p>
             </div>
 
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ 
-                display: 'block', 
-                fontSize: '0.875rem', 
-                fontWeight: '500', 
-                color: '#374151', 
-                marginBottom: '0.5rem' 
-              }}>
-                Quick Share
-              </label>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => shareReferralCode('copy')}
-                  disabled={sharing}
-                  style={{
-                    flex: 1,
-                    padding: '0.75rem',
-                    backgroundColor: '#3b82f6',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    fontWeight: '500',
-                    cursor: sharing ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem'
-                  }}
-                >
-                  📋 Copy Text
-                </button>
-                <button
-                  onClick={() => shareReferralCode('whatsapp')}
-                  disabled={sharing}
-                  style={{
-                    flex: 1,
-                    padding: '0.75rem',
-                    backgroundColor: '#25D366',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    fontWeight: '500',
-                    cursor: sharing ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem'
-                  }}
-                >
-                  📱 WhatsApp
-                </button>
-                <button
-                  onClick={() => shareReferralCode('email')}
-                  disabled={sharing}
-                  style={{
-                    flex: 1,
-                    padding: '0.75rem',
-                    backgroundColor: '#ea4335',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    fontWeight: '500',
-                    cursor: sharing ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem'
-                  }}
-                >
-                  ✉️ Email
-                </button>
-              </div>
+            <p className="mb-1.5 text-sm font-medium text-navy">Quick Share</p>
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Button leftIcon={<Copy className="h-4 w-4" />} onClick={() => shareReferralCode('copy')} disabled={sharing}>
+                Copy Text
+              </Button>
+              <Button variant="secondary" leftIcon={<MessageCircle className="h-4 w-4" />} onClick={() => shareReferralCode('whatsapp')} disabled={sharing}>
+                WhatsApp
+              </Button>
+              <Button variant="secondary" leftIcon={<Mail className="h-4 w-4" />} onClick={() => shareReferralCode('email')} disabled={sharing}>
+                Email
+              </Button>
             </div>
 
-            <div>
-              <label style={{ 
-                display: 'block', 
-                fontSize: '0.875rem', 
-                fontWeight: '500', 
-                color: '#374151', 
-                marginBottom: '0.5rem' 
-              }}>
-                Send Personal Invite
-              </label>
-              <form onSubmit={sendInvite} style={{ display: 'flex', gap: '0.5rem' }}>
-                <input
-                  type="email"
-                  value={newReferralEmail}
-                  onChange={(e) => setNewReferralEmail(e.target.value)}
-                  placeholder="friend@example.com"
-                  style={{
-                    flex: 1,
-                    padding: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem'
-                  }}
-                />
-                <button
-                  type="submit"
-                  disabled={sendingInvite}
-                  style={{
-                    padding: '0.75rem 1rem',
-                    backgroundColor: sendingInvite ? '#9ca3af' : '#10b981',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    fontWeight: '500',
-                    cursor: sendingInvite ? 'not-allowed' : 'pointer',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
-                  {sendingInvite ? 'Sending...' : 'Send'}
-                </button>
-              </form>
-            </div>
-          </div>
+            <p className="mb-1.5 text-sm font-medium text-navy">Send Personal Invite</p>
+            <form onSubmit={sendInvite} className="flex items-start gap-2">
+              <Input
+                type="email"
+                aria-label="Friend's email address"
+                value={newReferralEmail}
+                onChange={(e) => setNewReferralEmail(e.target.value)}
+                placeholder="friend@example.com"
+              />
+              <Button type="submit" loading={sendingInvite} className="shrink-0">
+                {sendingInvite ? 'Sending...' : 'Send'}
+              </Button>
+            </form>
+          </Card>
 
-          {/* Bonus Structure */}
-          <div style={{
-            backgroundColor: 'white',
-            padding: '2rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <h2 style={{ 
-              fontSize: '1.25rem', 
-              fontWeight: '600', 
-              color: '#111827',
-              marginBottom: '1.5rem'
-            }}>
-              Referral Rewards
-            </h2>
-
-            <div style={{ display: 'grid', gap: '1rem' }}>
+          <Card data-anim="ref" padding="lg">
+            <CardHeader title="Referral Rewards" />
+            <div className="grid gap-3">
               {referralData?.bonusStructure?.map((bonus, index) => (
-                <div
-                  key={index}
-                  style={{
-                    padding: '1rem',
-                    backgroundColor: '#f9fafb',
-                    borderRadius: '8px',
-                    border: '1px solid #f3f4f6'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>
-                      {bonus.condition}
-                    </div>
-                    <div style={{
-                      fontSize: '1rem',
-                      fontWeight: 'bold',
-                      color: bonus.type === 'POINTS' ? '#f59e0b' : 
-                            bonus.type === 'CASH' ? '#10b981' : '#8b5cf6'
-                    }}>
-                      {bonus.type === 'POINTS' ? `${bonus.bonus} pts` :
-                       bonus.type === 'CASH' ? `₹${bonus.bonus}` :
-                       `${bonus.bonus}% off`}
-                    </div>
-                  </div>
+                <div key={index} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background p-3">
+                  <span className="text-sm text-slate-600">{bonus.condition}</span>
+                  <span
+                    className={cn(
+                      'shrink-0 text-base font-bold',
+                      bonus.type === 'POINTS' ? 'text-warning' : bonus.type === 'CASH' ? 'text-accent' : 'text-primary'
+                    )}
+                  >
+                    {bonus.type === 'POINTS' ? `${bonus.bonus} pts` : bonus.type === 'CASH' ? `₹${bonus.bonus}` : `${bonus.bonus}% off`}
+                  </span>
                 </div>
               ))}
             </div>
-
-            <div style={{
-              marginTop: '1.5rem',
-              padding: '1rem',
-              backgroundColor: '#ddd6fe',
-              borderRadius: '8px',
-              border: '1px solid #c4b5fd'
-            }}>
-              <div style={{ fontSize: '0.875rem', color: '#5b21b6', fontWeight: '500', marginBottom: '0.5rem' }}>
-                💡 Pro Tip
-              </div>
-              <div style={{ fontSize: '0.8125rem', color: '#6b46c1' }}>
+            <div className="mt-5 rounded-lg border border-sky-200 bg-sky-50 p-3">
+              <p className="mb-1 flex items-center gap-1.5 text-sm font-medium text-sky-800">
+                <Lightbulb className="h-4 w-4" aria-hidden /> Pro Tip
+              </p>
+              <p className="text-[0.8125rem] text-sky-700">
                 Your friends get a welcome bonus too! Share the love and grow your earnings together.
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Referral History */}
-        <div style={{
-          backgroundColor: 'white',
-          padding: '2rem',
-          borderRadius: '12px',
-          boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-          border: '1px solid #f3f4f6',
-          marginTop: '2rem'
-        }}>
-          <h2 style={{ 
-            fontSize: '1.25rem', 
-            fontWeight: '600', 
-            color: '#111827',
-            marginBottom: '1.5rem'
-          }}>
-            Referral History
-          </h2>
-
-          {referralData?.referralHistory?.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '3rem' }}>
-              <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>👥</div>
-              <h3 style={{ fontSize: '1.125rem', fontWeight: '600', color: '#111827', marginBottom: '0.5rem' }}>
-                No referrals yet
-              </h3>
-              <p style={{ color: '#6b7280' }}>
-                Start sharing your referral code to see your referrals here
               </p>
             </div>
+          </Card>
+        </div>
+
+        <Card data-anim="ref" padding="lg">
+          <CardHeader title="Referral History" />
+          {referralData?.referralHistory?.length === 0 ? (
+            <EmptyState
+              icon={<Users className="h-6 w-6" />}
+              title="No referrals yet"
+              description="Start sharing your referral code to see your referrals here"
+              className="border-0"
+            />
           ) : (
-            <div style={{ display: 'grid', gap: '0.75rem' }}>
+            <ul className="grid gap-3">
               {referralData?.referralHistory?.map((referral) => (
-                <div
+                <li
                   key={referral.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '1rem',
-                    backgroundColor: '#f9fafb',
-                    borderRadius: '8px',
-                    border: '1px solid #f3f4f6'
-                  }}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-3"
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <div style={{
-                      width: '40px',
-                      height: '40px',
-                      backgroundColor: referral.status === 'COMPLETED' ? '#10b981' : 
-                                      referral.status === 'PENDING' ? '#f59e0b' : '#ef4444',
-                      borderRadius: '50%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1.25rem',
-                      color: 'white'
-                    }}>
-                      {referral.status === 'COMPLETED' ? '✅' : 
-                       referral.status === 'PENDING' ? '⏳' : '❌'}
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: '500', color: '#111827' }}>
-                        {referral.refereeName || referral.refereeEmail}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={cn(
+                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white',
+                        referral.status === 'COMPLETED' ? 'bg-accent' : referral.status === 'PENDING' ? 'bg-amber-500' : 'bg-danger'
+                      )}
+                      aria-hidden
+                    >
+                      {referral.status === 'COMPLETED' ? <CheckCircle2 className="h-5 w-5" /> : referral.status === 'PENDING' ? <Clock className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-navy">{referral.refereeName || referral.refereeEmail}</p>
+                      <p className="text-xs text-slate-500">
                         Referred on {new Date(referral.dateReferred).toLocaleDateString()}
                         {referral.dateCompleted && ` • Completed on ${new Date(referral.dateCompleted).toLocaleDateString()}`}
-                      </div>
+                      </p>
                     </div>
                   </div>
-                  
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{
-                      fontSize: '1rem',
-                      fontWeight: 'bold',
-                      color: referral.status === 'COMPLETED' ? '#10b981' : '#6b7280'
-                    }}>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className={cn('text-base font-bold', referral.status === 'COMPLETED' ? 'text-accent' : 'text-slate-500')}>
                       {referral.status === 'COMPLETED' ? `+₹${referral.bonusEarned}` : '₹0'}
-                    </div>
-                    <div style={{
-                      fontSize: '0.75rem',
-                      color: referral.status === 'COMPLETED' ? '#059669' : 
-                            referral.status === 'PENDING' ? '#d97706' : '#dc2626',
-                      textTransform: 'capitalize'
-                    }}>
-                      {referral.status.toLowerCase()}
-                    </div>
+                    </span>
+                    <Badge tone={statusTone(referral.status)} className="capitalize">{referral.status.toLowerCase()}</Badge>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </Card>
       </div>
-      
-      <style jsx>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
     </CustomerDashboardLayout>
   )
 }

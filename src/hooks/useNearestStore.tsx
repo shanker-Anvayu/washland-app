@@ -102,7 +102,7 @@ export default function useNearestStore(maxDistanceKm = 8) {
           timeout: 5000
         })
       } catch (err: any) {
-        console.error('Error fetching stores:', err)
+        console.warn('Could not load stores for nearest-store banner:', err)
         setError(err.message || 'Failed to fetch stores')
         setLoading(false)
       }

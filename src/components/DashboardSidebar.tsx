@@ -47,15 +47,6 @@ export default function DashboardSidebar({
           icon: <DashboardIcon />
         },
         {
-          label: 'Franchises',
-          href: '/washland/franchises',
-          icon: <FranchiseIcon />,
-          children: [
-            { label: 'All Franchises', href: '/washland/franchises', icon: <ListIcon /> },
-            { label: 'Add Franchise', href: '/washland/franchises/new', icon: <PlusIcon /> }
-          ]
-        },
-        {
           label: 'Stores',
           href: '/washland/stores',
           icon: <StoreIcon />,

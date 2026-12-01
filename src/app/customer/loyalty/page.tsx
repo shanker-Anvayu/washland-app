@@ -1,8 +1,11 @@
 "use client"
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Award, Gift, History, Sparkles } from 'lucide-react'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { Badge, Button, Card, CardHeader, EmptyState, Input, StatCard } from '@/components/ui'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
 
 interface LoyaltyTransaction {
   id: string
@@ -21,6 +24,7 @@ interface LoyaltyResponse {
 
 export default function CustomerLoyaltyPage() {
   const toast = useToast()
+  const pageRef = useRef<HTMLDivElement>(null)
   const [userEmail, setUserEmail] = useState('')
   const [userName, setUserName] = useState('Customer')
   const [loading, setLoading] = useState(true)
@@ -33,6 +37,18 @@ export default function CustomerLoyaltyPage() {
     setUserName(localStorage.getItem('userName') || 'Customer')
     void loadLoyalty()
   }, [])
+
+  useGSAP(
+    () => {
+      if (loading) return
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from('[data-anim]', { y: 14, opacity: 0, duration: 0.4, stagger: 0.08, ease: 'power2.out', clearProps: 'all' })
+      })
+      return () => mm.revert()
+    },
+    { scope: pageRef, dependencies: [loading] }
+  )
 
   async function loadLoyalty() {
     try {
@@ -90,80 +106,71 @@ export default function CustomerLoyaltyPage() {
 
   return (
     <CustomerDashboardLayout currentPage="loyalty" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: 1000 }}>
-        <div style={{ marginBottom: '1.5rem' }}>
-          <h1 style={{ margin: 0, color: '#111827', fontSize: '2rem', fontWeight: 700 }}>Loyalty</h1>
-          <p style={{ color: '#6b7280', marginTop: '0.35rem' }}>Track points and redeem to wallet credit</p>
+      <div ref={pageRef} className="mx-auto max-w-5xl">
+        <div data-anim className="mb-6">
+          <h1 className="text-2xl font-bold text-navy sm:text-3xl">Loyalty</h1>
+          <p className="mt-1 text-sm text-slate-500">Track points and redeem to wallet credit</p>
         </div>
 
         {loading ? (
-          <Panel title="Loading">Loading loyalty data...</Panel>
+          <Card className="py-10 text-center text-slate-500" role="status">Loading loyalty data...</Card>
         ) : (
-          <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
-              <StatsCard title="Points Balance" value={(loyalty?.pointsBalance ?? 0).toLocaleString()} color="#f59e0b" />
-              <StatsCard title="Lifetime Earned" value={(loyalty?.lifetimePointsEarned ?? 0).toLocaleString()} color="#10b981" />
-              <StatsCard title="Lifetime Redeemed" value={(loyalty?.lifetimePointsRedeemed ?? 0).toLocaleString()} color="#8b5cf6" />
+          <div className="space-y-6">
+            <div data-anim className="grid gap-4 sm:grid-cols-3">
+              <StatCard label="Points Balance" value={(loyalty?.pointsBalance ?? 0).toLocaleString()} icon={<Award className="h-5 w-5" />} />
+              <StatCard label="Lifetime Earned" value={(loyalty?.lifetimePointsEarned ?? 0).toLocaleString()} icon={<Sparkles className="h-5 w-5" />} />
+              <StatCard label="Lifetime Redeemed" value={(loyalty?.lifetimePointsRedeemed ?? 0).toLocaleString()} icon={<Gift className="h-5 w-5" />} />
             </div>
 
-            <Panel title="Redeem Points">
-              <form onSubmit={redeem} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                <input
-                  type="number"
-                  min="1"
-                  value={redeemPoints}
-                  onChange={(event) => setRedeemPoints(event.target.value)}
-                  placeholder="Points to redeem"
-                  style={{ flex: 1, minWidth: 220, border: '1px solid #d1d5db', borderRadius: 8, padding: '0.65rem' }}
-                />
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  style={{ border: 'none', borderRadius: 8, padding: '0.65rem 1rem', background: '#2563eb', color: 'white', cursor: submitting ? 'not-allowed' : 'pointer' }}
-                >
-                  {submitting ? 'Redeeming...' : 'Redeem to Wallet'}
-                </button>
-              </form>
-            </Panel>
-
-            <Panel title="Recent Loyalty Transactions">
-              {recentTransactions.length === 0 ? (
-                <div style={{ color: '#6b7280' }}>No transactions yet.</div>
-              ) : (
-                <div style={{ display: 'grid', gap: '0.55rem' }}>
-                  {recentTransactions.map((transaction) => (
-                    <div key={transaction.id} style={{ background: '#f8fafc', borderRadius: 8, padding: '0.7rem' }}>
-                      <div style={{ fontWeight: 600, color: '#111827' }}>
-                        {transaction.points > 0 ? '+' : ''}{transaction.points} points
-                      </div>
-                      <div style={{ color: '#64748b', fontSize: '0.86rem' }}>{transaction.source}</div>
-                      <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>{new Date(transaction.createdAt).toLocaleString()}</div>
-                    </div>
-                  ))}
+            <Card data-anim>
+              <CardHeader title="Redeem Points" />
+              <form onSubmit={redeem} className="flex flex-wrap items-start gap-3">
+                <div className="min-w-52 flex-1">
+                  <Input
+                    aria-label="Points to redeem"
+                    type="number"
+                    min="1"
+                    value={redeemPoints}
+                    onChange={(event) => setRedeemPoints(event.target.value)}
+                    placeholder="Points to redeem"
+                  />
                 </div>
+                <Button type="submit" loading={submitting}>
+                  {submitting ? 'Redeeming...' : 'Redeem to Wallet'}
+                </Button>
+              </form>
+            </Card>
+
+            <Card data-anim padding="none">
+              <div className="p-5 pb-0">
+                <CardHeader title="Recent Loyalty Transactions" />
+              </div>
+              {recentTransactions.length === 0 ? (
+                <div className="px-5 pb-5">
+                  <EmptyState title="No transactions yet." icon={<History className="h-6 w-6" />} />
+                </div>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {recentTransactions.map((transaction) => (
+                    <li key={transaction.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-navy">
+                          {transaction.points > 0 ? '+' : ''}{transaction.points} points
+                        </div>
+                        <div className="truncate text-sm text-slate-500">{transaction.source}</div>
+                        <div className="text-xs text-slate-400">{new Date(transaction.createdAt).toLocaleString()}</div>
+                      </div>
+                      <Badge tone={transaction.points > 0 ? 'success' : 'neutral'}>
+                        {transaction.points > 0 ? 'Earned' : 'Deducted'}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </Panel>
-          </>
+            </Card>
+          </div>
         )}
       </div>
     </CustomerDashboardLayout>
-  )
-}
-
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: 12, padding: '1rem', marginBottom: '1rem' }}>
-      <h2 style={{ margin: '0 0 0.7rem 0', color: '#0f172a', fontSize: '1rem' }}>{title}</h2>
-      {children}
-    </section>
-  )
-}
-
-function StatsCard({ title, value, color }: { title: string; value: string; color: string }) {
-  return (
-    <div style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: 12, padding: '1rem' }}>
-      <div style={{ color: '#64748b', fontSize: '0.82rem' }}>{title}</div>
-      <div style={{ color, fontSize: '1.5rem', fontWeight: 700 }}>{value}</div>
-    </div>
   )
 }

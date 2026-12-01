@@ -1,10 +1,13 @@
 "use client"
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import PhoneOtp, { type OtpVerified } from '@/components/otp/PhoneOtp'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { Button, Card, CardHeader, Input } from '@/components/ui'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
+import { Loader2 } from 'lucide-react'
 
 interface UserProfile {
   id: string
@@ -18,12 +21,13 @@ interface UserProfile {
 export default function CustomerProfilePage() {
   const router = useRouter()
   const toast = useToast()
+  const rootRef = useRef<HTMLDivElement>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [userEmail, setUserEmail] = useState('')
   const [userName, setUserName] = useState('')
-  
+
   // Form fields
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -38,12 +42,23 @@ export default function CustomerProfilePage() {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
 
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from('[data-anim="prof"]', { y: 16, opacity: 0, duration: 0.45, stagger: 0.1, ease: 'power2.out', clearProps: 'all' })
+      })
+      return () => mm.revert()
+    },
+    { scope: rootRef, dependencies: [loading] }
+  )
+
   useEffect(() => {
     const email = localStorage.getItem('userEmail') || ''
     const name = localStorage.getItem('userName') || 'Customer'
     setUserEmail(email)
     setUserName(name)
-    
+
     fetchProfile()
   }, [])
 
@@ -179,24 +194,9 @@ export default function CustomerProfilePage() {
   if (loading) {
     return (
       <CustomerDashboardLayout currentPage="profile" userEmail={userEmail} userName={userName}>
-        <div style={{ 
-          display: 'flex', 
-          justifyContent: 'center', 
-          alignItems: 'center', 
-          minHeight: '50vh' 
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ 
-              width: '40px', 
-              height: '40px', 
-              border: '4px solid #e5e7eb', 
-              borderTop: '4px solid #3b82f6',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              margin: '0 auto 1rem'
-            }} />
-            <p style={{ color: '#6b7280' }}>Loading profile...</p>
-          </div>
+        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-slate-500" role="status">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden />
+          <p className="text-sm">Loading profile...</p>
         </div>
       </CustomerDashboardLayout>
     )
@@ -204,328 +204,104 @@ export default function CustomerProfilePage() {
 
   return (
     <CustomerDashboardLayout currentPage="profile" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: '800px' }}>
-        {/* Header */}
-        <div style={{ marginBottom: '2rem' }}>
-          <h1 style={{ 
-            fontSize: '2rem', 
-            fontWeight: 'bold', 
-            color: '#111827',
-            marginBottom: '0.5rem'
-          }}>
-            My Profile
-          </h1>
-          <p style={{ color: '#6b7280' }}>
-            Manage your personal information and account settings
-          </p>
+      <div ref={rootRef} className="mx-auto max-w-3xl space-y-6">
+        <div data-anim="prof">
+          <h1 className="text-2xl font-bold text-navy">My Profile</h1>
+          <p className="text-sm text-slate-500">Manage your personal information and account settings</p>
         </div>
 
-        <div style={{ display: 'grid', gap: '2rem' }}>
-          {/* Profile Information */}
-          <div style={{
-            backgroundColor: 'white',
-            padding: '2rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <h2 style={{ 
-              fontSize: '1.25rem', 
-              fontWeight: '600', 
-              color: '#111827',
-              marginBottom: '1.5rem'
-            }}>
-              Personal Information
-            </h2>
-
-            <form onSubmit={updateProfile}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-                <div>
-                  <label style={{ 
-                    display: 'block', 
-                    fontSize: '0.875rem', 
-                    fontWeight: '500', 
-                    color: '#374151', 
-                    marginBottom: '0.5rem' 
-                  }}>
-                    First Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '0.875rem'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ 
-                    display: 'block', 
-                    fontSize: '0.875rem', 
-                    fontWeight: '500', 
-                    color: '#374151', 
-                    marginBottom: '0.5rem' 
-                  }}>
-                    Last Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '0.875rem'
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ 
-                  display: 'block', 
-                  fontSize: '0.875rem', 
-                  fontWeight: '500', 
-                  color: '#374151', 
-                  marginBottom: '0.5rem' 
-                }}>
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  value={profile?.email || ''}
-                  disabled
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    backgroundColor: '#f9fafb',
-                    color: '#6b7280'
-                  }}
-                />
-                <p style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.25rem' }}>
-                  Email cannot be changed. Contact support if needed.
-                </p>
-              </div>
-
-              <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ 
-                  display: 'block', 
-                  fontSize: '0.875rem', 
-                  fontWeight: '500', 
-                  color: '#374151', 
-                  marginBottom: '0.5rem' 
-                }}>
-                  Phone Number
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 9876543210"
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem'
-                  }}
-                />
-                {showPhoneOtp && <PhoneOtp phone={phone} purpose="PHONE_CHANGE" verified={phoneOtp} onVerified={setPhoneOtp} sendLabel={phoneChanged ? "Verify new number" : "Verify this number"} />}
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                style={{
-                  padding: '0.75rem 1.5rem',
-                  backgroundColor: saving ? '#9ca3af' : '#3b82f6',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '8px',
-                  fontSize: '0.875rem',
-                  fontWeight: '500',
-                  cursor: saving ? 'not-allowed' : 'pointer'
-                }}
-              >
-                {saving ? 'Saving...' : 'Save Changes'}
-              </button>
-            </form>
-          </div>
-
-          {/* Change Password */}
-          <div style={{
-            backgroundColor: 'white',
-            padding: '2rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <h2 style={{ 
-              fontSize: '1.25rem', 
-              fontWeight: '600', 
-              color: '#111827',
-              marginBottom: '1.5rem'
-            }}>
-              Change Password
-            </h2>
-
-            <form onSubmit={changePassword}>
-              <div style={{ marginBottom: '1rem' }}>
-                <label style={{ 
-                  display: 'block', 
-                  fontSize: '0.875rem', 
-                  fontWeight: '500', 
-                  color: '#374151', 
-                  marginBottom: '0.5rem' 
-                }}>
-                  Current Password *
-                </label>
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem'
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-                <div>
-                  <label style={{ 
-                    display: 'block', 
-                    fontSize: '0.875rem', 
-                    fontWeight: '500', 
-                    color: '#374151', 
-                    marginBottom: '0.5rem' 
-                  }}>
-                    New Password *
-                  </label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    minLength={6}
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '0.875rem'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ 
-                    display: 'block', 
-                    fontSize: '0.875rem', 
-                    fontWeight: '500', 
-                    color: '#374151', 
-                    marginBottom: '0.5rem' 
-                  }}>
-                    Confirm New Password *
-                  </label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    minLength={6}
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '0.875rem'
-                    }}
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                style={{
-                  padding: '0.75rem 1.5rem',
-                  backgroundColor: saving ? '#9ca3af' : '#dc2626',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '8px',
-                  fontSize: '0.875rem',
-                  fontWeight: '500',
-                  cursor: saving ? 'not-allowed' : 'pointer'
-                }}
-              >
-                {saving ? 'Changing...' : 'Change Password'}
-              </button>
-            </form>
-          </div>
-
-          {/* Account Information */}
-          <div style={{
-            backgroundColor: 'white',
-            padding: '2rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <h2 style={{ 
-              fontSize: '1.25rem', 
-              fontWeight: '600', 
-              color: '#111827',
-              marginBottom: '1.5rem'
-            }}>
-              Account Information
-            </h2>
-
-            <div style={{ display: 'grid', gap: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem 0', borderBottom: '1px solid #f3f4f6' }}>
-                <span style={{ color: '#6b7280', fontSize: '0.875rem' }}>Account Type:</span>
-                <span style={{ fontWeight: '500', fontSize: '0.875rem' }}>Customer</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem 0', borderBottom: '1px solid #f3f4f6' }}>
-                <span style={{ color: '#6b7280', fontSize: '0.875rem' }}>Member Since:</span>
-                <span style={{ fontWeight: '500', fontSize: '0.875rem' }}>
-                  {profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString() : 'N/A'}
-                </span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem 0' }}>
-                <span style={{ color: '#6b7280', fontSize: '0.875rem' }}>Customer ID:</span>
-                <span style={{ fontWeight: '500', fontSize: '0.875rem', fontFamily: 'monospace' }}>
-                  {profile?.id || 'N/A'}
-                </span>
-              </div>
+        <Card data-anim="prof" padding="lg">
+          <CardHeader title="Personal Information" />
+          <form onSubmit={updateProfile} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input label="First Name *" type="text" value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
+              <Input label="Last Name *" type="text" value={lastName} onChange={(e) => setLastName(e.target.value)} required />
             </div>
-          </div>
-        </div>
+
+            <Input
+              label="Email Address"
+              type="email"
+              value={profile?.email || ''}
+              disabled
+              hint="Email cannot be changed. Contact support if needed."
+              readOnly
+            />
+
+            <div>
+              <Input
+                label="Phone Number"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 9876543210"
+              />
+              {showPhoneOtp && (
+                <div className="mt-3">
+                  <PhoneOtp phone={phone} purpose="PHONE_CHANGE" verified={phoneOtp} onVerified={setPhoneOtp} sendLabel={phoneChanged ? "Verify new number" : "Verify this number"} />
+                </div>
+              )}
+            </div>
+
+            <Button type="submit" loading={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </form>
+        </Card>
+
+        <Card data-anim="prof" padding="lg">
+          <CardHeader title="Change Password" />
+          <form onSubmit={changePassword} className="space-y-4">
+            <Input
+              label="Current Password *"
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                label="New Password *"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+                minLength={6}
+              />
+              <Input
+                label="Confirm New Password *"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+                minLength={6}
+              />
+            </div>
+            <Button type="submit" variant="danger" loading={saving}>
+              {saving ? 'Changing...' : 'Change Password'}
+            </Button>
+          </form>
+        </Card>
+
+        <Card data-anim="prof" padding="lg">
+          <CardHeader title="Account Information" />
+          <dl className="divide-y divide-border text-sm">
+            <div className="flex justify-between py-3">
+              <dt className="text-slate-500">Account Type:</dt>
+              <dd className="font-medium text-navy">Customer</dd>
+            </div>
+            <div className="flex justify-between py-3">
+              <dt className="text-slate-500">Member Since:</dt>
+              <dd className="font-medium text-navy">
+                {profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString() : 'N/A'}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4 py-3">
+              <dt className="text-slate-500">Customer ID:</dt>
+              <dd className="break-all font-mono font-medium text-navy">{profile?.id || 'N/A'}</dd>
+            </div>
+          </dl>
+        </Card>
       </div>
-      
-      <style jsx>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
     </CustomerDashboardLayout>
   )
 }

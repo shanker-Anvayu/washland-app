@@ -832,12 +832,7 @@ export default function StoreViewEditPage() {
                     Franchise
                   </label>
                   <p style={{ fontSize: '1rem', color: '#111827', marginTop: '0.25rem' }}>
-                    <Link
-                      href={`/washland/franchises/${store.franchise.id}`}
-                      style={{ color: '#3b82f6', textDecoration: 'none' }}
-                    >
-                      {store.franchise.name}
-                    </Link>
+                    {store.franchise.name}
                   </p>
                 </div>
 

@@ -1,9 +1,12 @@
 "use client"
 
-import { CSSProperties, useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
 import { payWithRazorpay } from "@/lib/payments/client"
+import { Button, Card, CardHeader, EmptyState, Select, buttonStyles } from "@/components/ui"
+import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
+import { Minus, Plus, ShoppingCart, Trash2, Tag, X } from "lucide-react"
 
 type CartService = {
   id: string
@@ -64,13 +67,27 @@ export default function CustomerCartPage() {
   const [couponMessage, setCouponMessage] = useState<string | null>(null)
   const [applyingCoupon, setApplyingCoupon] = useState(false)
 
+  const pageRef = useRef<HTMLDivElement>(null)
+  const cartHasItems = (cart?.items.length || 0) > 0
+
+  useGSAP(
+    () => {
+      if (loading) return
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from("[data-anim]", { y: 14, opacity: 0, duration: 0.4, stagger: 0.07, ease: "power2.out", clearProps: "all" })
+      })
+      return () => mm.revert()
+    },
+    { scope: pageRef, dependencies: [loading, cartHasItems] }
+  )
+
   useEffect(() => {
     setUserEmail(localStorage.getItem("userEmail") || "")
     setUserName(localStorage.getItem("userName") || "Customer")
     void loadData()
   }, [])
 
-  const cartHasItems = (cart?.items.length || 0) > 0
   const canContinue = cartHasItems && Boolean(cart?.storeId) && Boolean(selectedAddressId)
 
   const currencySymbol = useMemo(() => (cart?.currency === "INR" ? "Rs" : cart?.currency || ""), [cart?.currency])
@@ -298,187 +315,198 @@ export default function CustomerCartPage() {
 
   return (
     <CustomerDashboardLayout currentPage="cart" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: "1000px", margin: "0 auto" }}>
-        <div style={{ marginBottom: "1.25rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h1 style={{ fontSize: "2rem", fontWeight: 700, color: "#111827", margin: 0 }}>My Cart</h1>
-          <Link href="/book-service" style={{ color: "#1e40af", textDecoration: "none", fontWeight: 600 }}>
+      <div ref={pageRef} className="mx-auto max-w-5xl">
+        <div data-anim className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-navy sm:text-3xl">My Cart</h1>
+          <Link href="/book-service" className={buttonStyles({ variant: "secondary", size: "sm" })}>
             Add More Services
           </Link>
         </div>
 
         {error && (
-          <div style={{ marginBottom: "1rem", padding: "0.75rem 1rem", borderRadius: "0.5rem", backgroundColor: "#fef2f2", color: "#b91c1c" }}>
+          <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-danger">
             {error}
           </div>
         )}
 
         {loading ? (
-          <div style={{ padding: "2rem", textAlign: "center", color: "#6b7280" }}>Loading cart...</div>
+          <Card className="py-10 text-center text-slate-500" role="status">Loading cart...</Card>
         ) : !cartHasItems ? (
-          <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "2rem", textAlign: "center" }}>
-            <p style={{ marginBottom: "1rem", color: "#6b7280" }}>Your cart is empty.</p>
-            <Link href="/book-service" style={{ color: "white", backgroundColor: "#2563eb", textDecoration: "none", padding: "0.6rem 1rem", borderRadius: "0.5rem", fontWeight: 600 }}>
-              Browse Services
-            </Link>
-          </div>
+          <EmptyState
+            title="Your cart is empty."
+            icon={<ShoppingCart className="h-6 w-6" />}
+            action={
+              <Link href="/book-service" className={buttonStyles({ variant: "primary" })}>
+                Browse Services
+              </Link>
+            }
+          />
         ) : (
-          <div style={{ display: "grid", gap: "1rem" }}>
-            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem" }}>
-              {cart?.items.map((item) => (
-                <div key={item.id} style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "1rem", alignItems: "center", padding: "0.75rem 0", borderBottom: "1px solid #f3f4f6" }}>
-                  <div>
-                    <div style={{ fontWeight: 600, color: "#111827" }}>{item.service.name}</div>
-                    <div style={{ color: "#6b7280", fontSize: "0.9rem" }}>{item.service.description || item.service.category}</div>
-                    <div style={{ color: "#374151", fontSize: "0.9rem", marginTop: "0.25rem" }}>
-                      {currencySymbol} {item.unitPrice.toFixed(2)} each
-                    </div>
-                  </div>
+          <div className="grid gap-6 lg:grid-cols-[1fr_22rem] lg:items-start">
+            <div className="space-y-4">
+              <ul className="space-y-3">
+                {cart?.items.map((item) => (
+                  <li key={item.id} data-anim>
+                    <Card className="flex flex-wrap items-center gap-x-4 gap-y-3 sm:flex-nowrap">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-navy">{item.service.name}</div>
+                        <div className="text-sm text-slate-500">{item.service.description || item.service.category}</div>
+                        <div className="mt-1 text-sm text-slate-600">
+                          {currencySymbol} {item.unitPrice.toFixed(2)} each
+                        </div>
+                      </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <button onClick={() => updateQuantity(item.id, item.quantity - 1)} disabled={item.quantity <= 1} style={qtyButtonStyle}>-</button>
-                    <span style={{ minWidth: "1.5rem", textAlign: "center", fontWeight: 600 }}>{item.quantity}</span>
-                    <button onClick={() => updateQuantity(item.id, item.quantity + 1)} style={qtyButtonStyle}>+</button>
-                  </div>
+                      <div className="flex items-center gap-1 rounded-lg border border-border">
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                          disabled={item.quantity <= 1}
+                          aria-label={`Decrease quantity of ${item.service.name}`}
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-l-lg text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Minus className="h-4 w-4" aria-hidden />
+                        </button>
+                        <span className="min-w-8 text-center text-sm font-semibold text-navy" aria-live="polite">{item.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                          aria-label={`Increase quantity of ${item.service.name}`}
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-r-lg text-slate-600 hover:bg-slate-100"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden />
+                        </button>
+                      </div>
 
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ fontWeight: 700, color: "#111827" }}>{currencySymbol} {item.lineTotal.toFixed(2)}</div>
-                    <button onClick={() => removeItem(item.id)} style={{ marginTop: "0.35rem", color: "#dc2626", background: "none", border: "none", cursor: "pointer" }}>
-                      Remove
-                    </button>
+                      <div className="ml-auto text-right">
+                        <div className="font-bold text-navy">{currencySymbol} {item.lineTotal.toFixed(2)}</div>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.id)}
+                          className="mt-1 inline-flex cursor-pointer items-center gap-1 text-sm text-danger hover:underline"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                          Remove
+                        </button>
+                      </div>
+                    </Card>
+                  </li>
+                ))}
+              </ul>
+
+              <Card data-anim>
+                <CardHeader title="Select Store" className="mb-3" />
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-48 flex-1">
+                    <Select aria-label="Select Store" value={selectedStoreId} onChange={(e) => setSelectedStoreId(e.target.value)}>
+                      <option value="">Choose a store</option>
+                      {stores.map((store) => (
+                        <option key={store.id} value={store.id}>
+                          {store.name} {store.city ? `(${store.city}${store.state ? `, ${store.state}` : ""})` : ""}
+                        </option>
+                      ))}
+                    </Select>
                   </div>
+                  <Button onClick={saveStoreSelection} disabled={!selectedStoreId} loading={savingStore}>
+                    {savingStore ? "Saving..." : "Save Store"}
+                  </Button>
                 </div>
-              ))}
-            </div>
+              </Card>
 
-            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem" }}>
-              <div style={{ marginBottom: "0.75rem", fontWeight: 600, color: "#111827" }}>Select Store</div>
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                <select
-                  value={selectedStoreId}
-                  onChange={(e) => setSelectedStoreId(e.target.value)}
-                  style={{ flex: 1, padding: "0.55rem", border: "1px solid #d1d5db", borderRadius: "0.5rem" }}
-                >
-                  <option value="">Choose a store</option>
-                  {stores.map((store) => (
-                    <option key={store.id} value={store.id}>
-                      {store.name} {store.city ? `(${store.city}${store.state ? `, ${store.state}` : ""})` : ""}
+              <Card data-anim>
+                <CardHeader title="Delivery Address" className="mb-3" />
+                <Select aria-label="Delivery Address" value={selectedAddressId} onChange={(e) => setSelectedAddressId(e.target.value)}>
+                  <option value="">Choose an address</option>
+                  {addresses.map((address) => (
+                    <option key={address.id} value={address.id}>
+                      {address.title}: {address.street}, {address.city}, {address.state} {address.zipCode}
                     </option>
                   ))}
-                </select>
-                <button onClick={saveStoreSelection} disabled={!selectedStoreId || savingStore} style={{ padding: "0.55rem 0.85rem", border: "none", borderRadius: "0.5rem", backgroundColor: savingStore ? "#93c5fd" : "#2563eb", color: "white", fontWeight: 600, cursor: savingStore ? "not-allowed" : "pointer" }}>
-                  {savingStore ? "Saving..." : "Save Store"}
-                </button>
-              </div>
+                </Select>
+                {addresses.length === 0 && (
+                  <p className="mt-2 text-sm text-slate-500">
+                    No saved addresses found. Add one in{" "}
+                    <Link href="/customer/addresses" className="font-medium text-primary hover:underline">
+                      My Addresses
+                    </Link>
+                    .
+                  </p>
+                )}
+              </Card>
             </div>
 
-            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem" }}>
-              <div style={{ marginBottom: "0.75rem", fontWeight: 600, color: "#111827" }}>Delivery Address</div>
-              <select
-                value={selectedAddressId}
-                onChange={(e) => setSelectedAddressId(e.target.value)}
-                style={{ width: "100%", padding: "0.55rem", border: "1px solid #d1d5db", borderRadius: "0.5rem" }}
-              >
-                <option value="">Choose an address</option>
-                {addresses.map((address) => (
-                  <option key={address.id} value={address.id}>
-                    {address.title}: {address.street}, {address.city}, {address.state} {address.zipCode}
-                  </option>
-                ))}
-              </select>
-              {addresses.length === 0 && (
-                <div style={{ marginTop: "0.6rem", fontSize: "0.9rem", color: "#6b7280" }}>
-                  No saved addresses found. Add one in{" "}
-                  <Link href="/customer/addresses" style={{ color: "#1e40af", textDecoration: "none" }}>
-                    My Addresses
-                  </Link>
-                  .
+            <aside data-anim className="space-y-4 lg:sticky lg:top-24">
+              <Card>
+                <label htmlFor="cart-coupon" className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-navy">
+                  <Tag className="h-4 w-4 text-primary" aria-hidden />
+                  Coupon code
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    id="cart-coupon"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    disabled={Boolean(appliedCoupon) || applyingCoupon}
+                    placeholder="Enter code"
+                    autoComplete="off"
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 text-sm uppercase text-navy placeholder:text-slate-400 placeholder:normal-case focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
+                  />
+                  {appliedCoupon ? (
+                    <Button variant="secondary" onClick={handleRemoveCoupon} leftIcon={<X className="h-4 w-4" aria-hidden />}>
+                      Remove
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={handleApplyCoupon}
+                      disabled={!couponInput.trim() || !cart || cart.items.length === 0}
+                      loading={applyingCoupon}
+                    >
+                      {applyingCoupon ? "Checking…" : "Apply"}
+                    </Button>
+                  )}
                 </div>
-              )}
-            </div>
-
-            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem" }}>
-              <label htmlFor="cart-coupon" style={{ display: "block", fontWeight: 600, color: "#111827", marginBottom: "0.5rem" }}>
-                Coupon code
-              </label>
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <input
-                  id="cart-coupon"
-                  value={couponInput}
-                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                  disabled={Boolean(appliedCoupon) || applyingCoupon}
-                  placeholder="Enter code"
-                  autoComplete="off"
-                  style={{ flex: "1 1 180px", padding: "0.55rem 0.7rem", border: "1px solid #d1d5db", borderRadius: "0.5rem", textTransform: "uppercase" }}
-                />
-                {appliedCoupon ? (
-                  <button type="button" onClick={handleRemoveCoupon} style={{ border: "1px solid #d1d5db", background: "white", borderRadius: "0.5rem", padding: "0.55rem 1rem", cursor: "pointer" }}>
-                    Remove
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleApplyCoupon}
-                    disabled={!couponInput.trim() || applyingCoupon || !cart || cart.items.length === 0}
-                    style={{ border: "none", background: "#1e40af", color: "white", borderRadius: "0.5rem", padding: "0.55rem 1rem", fontWeight: 600, cursor: "pointer", opacity: !couponInput.trim() || applyingCoupon ? 0.6 : 1 }}
-                  >
-                    {applyingCoupon ? "Checking…" : "Apply"}
-                  </button>
-                )}
-              </div>
-              {appliedCoupon && (
-                <p role="status" style={{ color: "#065f46", fontSize: "0.85rem", margin: "0.5rem 0 0" }}>
-                  {appliedCoupon.code} applied: you save {currencySymbol} {appliedCoupon.discount.toFixed(2)}. Final amount is confirmed at checkout.
-                </p>
-              )}
-              {couponMessage && !appliedCoupon && (
-                <p role="alert" style={{ color: "#b91c1c", fontSize: "0.85rem", margin: "0.5rem 0 0" }}>
-                  {couponMessage}
-                </p>
-              )}
-            </div>
-
-            <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e5e7eb", padding: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#111827" }}>
-                Subtotal: {currencySymbol} {(cart?.subtotal || 0).toFixed(2)}
                 {appliedCoupon && (
-                  <>
-                    <div style={{ fontSize: "0.95rem", fontWeight: 500, color: "#065f46" }}>
-                      Coupon ({appliedCoupon.code}): -{currencySymbol} {appliedCoupon.discount.toFixed(2)}
-                    </div>
-                    <div>
-                      Total: {currencySymbol} {appliedCoupon.total.toFixed(2)}
-                    </div>
-                  </>
+                  <p role="status" className="mt-2 text-sm text-emerald-700">
+                    {appliedCoupon.code} applied: you save {currencySymbol} {appliedCoupon.discount.toFixed(2)}. Final amount is confirmed at checkout.
+                  </p>
                 )}
-              </div>
-              <button
-                disabled={!canContinue}
-                onClick={handleCheckout}
-                style={{
-                  border: "none",
-                  borderRadius: "0.5rem",
-                  padding: "0.65rem 1rem",
-                  fontWeight: 700,
-                  backgroundColor: canContinue && !checkingOut ? "#059669" : "#9ca3af",
-                  color: "white",
-                  cursor: canContinue && !checkingOut ? "pointer" : "not-allowed",
-                }}
-              >
-                {checkingOut ? "Processing..." : "Continue to Checkout"}
-              </button>
-            </div>
+                {couponMessage && !appliedCoupon && (
+                  <p role="alert" className="mt-2 text-sm text-danger">
+                    {couponMessage}
+                  </p>
+                )}
+              </Card>
+
+              <Card>
+                <h2 className="mb-3 text-base font-semibold text-navy">Order Summary</h2>
+                <dl className="space-y-2 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-600">Subtotal</dt>
+                    <dd className="font-semibold text-navy">{currencySymbol} {(cart?.subtotal || 0).toFixed(2)}</dd>
+                  </div>
+                  {appliedCoupon && (
+                    <>
+                      <div className="flex justify-between gap-3 text-emerald-700">
+                        <dt>Coupon ({appliedCoupon.code})</dt>
+                        <dd className="font-medium">-{currencySymbol} {appliedCoupon.discount.toFixed(2)}</dd>
+                      </div>
+                      <div className="flex justify-between gap-3 border-t border-border pt-2 text-base">
+                        <dt className="font-semibold text-navy">Total</dt>
+                        <dd className="font-bold text-navy">{currencySymbol} {appliedCoupon.total.toFixed(2)}</dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+                <Button size="lg" className="mt-4 w-full" disabled={!canContinue} loading={checkingOut} onClick={handleCheckout}>
+                  {checkingOut ? "Processing..." : "Continue to Checkout"}
+                </Button>
+                {!canContinue && (
+                  <p className="mt-2 text-xs text-slate-500">Select a store and a delivery address to continue.</p>
+                )}
+              </Card>
+            </aside>
           </div>
         )}
       </div>
     </CustomerDashboardLayout>
   )
-}
-
-const qtyButtonStyle: CSSProperties = {
-  border: "1px solid #d1d5db",
-  backgroundColor: "white",
-  borderRadius: "0.4rem",
-  width: "1.8rem",
-  height: "1.8rem",
-  cursor: "pointer",
 }

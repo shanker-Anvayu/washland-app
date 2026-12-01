@@ -1,5 +1,7 @@
 "use client"
 
+import { Button, cn } from "@/components/ui"
+import { fieldBase, fieldTone } from "@/components/ui/Input"
 import { useEffect, useState } from "react"
 
 export type OtpPurpose = "SIGNUP" | "LOGIN" | "PHONE_CHANGE" | "WALK_IN"
@@ -21,9 +23,6 @@ interface Props {
   sendLabel?: string
 }
 
-const box: React.CSSProperties = { marginTop: "0.5rem", padding: "0.75rem", border: "1px solid #e5e7eb", borderRadius: "0.5rem", background: "#f9fafb" }
-const btn: React.CSSProperties = { padding: "0.5rem 0.9rem", borderRadius: "0.5rem", border: "none", background: "#1e40af", color: "#fff", fontWeight: 500, cursor: "pointer" }
-const link: React.CSSProperties = { background: "none", border: "none", color: "#1e40af", cursor: "pointer", padding: 0, fontSize: "0.85rem" }
 
 /**
  * Send → enter code → verify. The code is checked on the server; on success the server returns a
@@ -120,28 +119,28 @@ export default function PhoneOtp({ phone, purpose, storeId, verified, onVerified
   }
 
   if (verified) {
-    return <div data-testid="otp-verified" style={{ marginTop: "0.4rem", color: "#047857", fontSize: "0.875rem", fontWeight: 500 }}>✓ Mobile number verified</div>
+    return <div data-testid="otp-verified" className="mt-2 text-sm font-medium text-emerald-700">✓ Mobile number verified</div>
   }
 
   return (
     <div data-testid="otp-widget">
       {!challengeId ? (
-        <div style={{ marginTop: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          <button type="button" style={{ ...btn, opacity: busy || disabled || cooldown > 0 ? 0.6 : 1 }} disabled={busy || disabled || cooldown > 0 || !phone.trim()} onClick={send}>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Button size="sm" disabled={busy || disabled || cooldown > 0 || !phone.trim()} onClick={send}>
             {busy ? "Sending…" : cooldown > 0 ? `Send code (${cooldown}s)` : sendLabel || "Send verification code"}
-          </button>
-          {error && <span role="alert" style={{ color: "#dc2626", fontSize: "0.85rem" }}>{error}</span>}
+          </Button>
+          {error && <span role="alert" className="text-sm text-danger">{error}</span>}
         </div>
       ) : (
-        <div style={box}>
+        <div className="mt-2 rounded-lg border border-border bg-background p-3">
           {mode === "mock" && (
-            <div data-testid="otp-mock-banner" style={{ marginBottom: "0.6rem", padding: "0.5rem 0.6rem", background: "#fef3c7", border: "1px solid #f59e0b", borderRadius: "0.4rem", fontSize: "0.8rem", color: "#92400e" }}>
+            <div data-testid="otp-mock-banner" className="mb-2.5 rounded-md border border-amber-500 bg-amber-100 px-2.5 py-2 text-xs text-amber-800">
               DEVELOPMENT MOCK SMS — no SMS was sent.{" "}
               {mockCode ? <>Code: <strong data-testid="otp-mock-code">{mockCode}</strong></> : "No code was issued for this number."}
             </div>
           )}
-          {info && <div style={{ fontSize: "0.8rem", color: "#4b5563", marginBottom: "0.5rem" }}>{info}</div>}
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          {info && <div className="mb-2 text-xs text-slate-600">{info}</div>}
+          <div className="flex flex-wrap gap-2">
             <input
               aria-label="Verification code"
               inputMode="numeric"
@@ -150,15 +149,20 @@ export default function PhoneOtp({ phone, purpose, storeId, verified, onVerified
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
               placeholder="6-digit code"
-              style={{ flex: "1 1 120px", padding: "0.6rem", border: "1px solid #d1d5db", borderRadius: "0.5rem" }}
+              className={cn(fieldBase, fieldTone(), "h-10 min-w-30 flex-1")}
             />
-            <button type="button" style={{ ...btn, opacity: busy || code.length < 4 ? 0.6 : 1 }} disabled={busy || code.length < 4} onClick={verify}>
+            <Button disabled={busy || code.length < 4} onClick={verify}>
               {busy ? "Checking…" : "Verify"}
-            </button>
+            </Button>
           </div>
-          {error && <div role="alert" style={{ color: "#dc2626", fontSize: "0.85rem", marginTop: "0.4rem" }}>{error}</div>}
-          <div style={{ marginTop: "0.5rem" }}>
-            <button type="button" style={{ ...link, opacity: cooldown > 0 ? 0.5 : 1 }} disabled={busy || cooldown > 0} onClick={resend}>
+          {error && <div role="alert" className="mt-1.5 text-sm text-danger">{error}</div>}
+          <div className="mt-2">
+            <button
+              type="button"
+              className="cursor-pointer rounded text-sm text-primary hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={busy || cooldown > 0}
+              onClick={resend}
+            >
               {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
             </button>
           </div>

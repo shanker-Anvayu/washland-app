@@ -1,9 +1,15 @@
 "use client"
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { PackageOpen } from 'lucide-react'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import OrderProgressStepper from '@/components/orders/OrderProgressStepper'
+import { EmptyState, buttonStyles } from '@/components/ui'
+import { ExpandableOrderCard, LoadingBlock, PageHeader } from '@/components/customer/OrderParts'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
 
 interface Order {
   id: string
@@ -51,6 +57,7 @@ export default function CurrentOrdersPage() {
   const [loading, setLoading] = useState(true)
   const [userEmail, setUserEmail] = useState('')
   const [userName, setUserName] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const email = localStorage.getItem('userEmail') || ''
@@ -61,11 +68,18 @@ export default function CurrentOrdersPage() {
     fetchCurrentOrders()
   }, [])
 
+  useGSAP(() => {
+    const mm = gsap.matchMedia()
+    mm.add(MOTION_OK, () => {
+      gsap.from('[data-order-card]', { y: 16, opacity: 0, duration: 0.4, stagger: 0.06, ease: 'power2.out' })
+    })
+    return () => mm.revert()
+  }, { scope: listRef, dependencies: [loading, orders.length] })
+
   const fetchCurrentOrders = async () => {
     try {
       const userId = localStorage.getItem('userId')
       const userRole = localStorage.getItem('userRole')
-      const userEmail = localStorage.getItem('userEmail')
 
       if (!userId || userRole !== 'CUSTOMER') {
         router.push('/auth/signin')
@@ -100,20 +114,6 @@ export default function CurrentOrdersPage() {
     }
   }
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'PAYMENT_PENDING': return '#ea580c'
-      case 'PENDING': return '#f59e0b'
-      case 'CONFIRMED': return '#3b82f6'
-      case 'IN_PROGRESS': return '#8b5cf6'
-      case 'READY_FOR_PICKUP': return '#10b981'
-      case 'DELIVERED': return '#059669'
-      case 'COMPLETED': return '#6b7280'
-      case 'CANCELLED': return '#ef4444'
-      default: return '#6b7280'
-    }
-  }
-
   const getStatusLabel = (status: string) => {
     return status.split('_').map(word =>
       word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
@@ -135,282 +135,52 @@ export default function CurrentOrdersPage() {
   if (loading) {
     return (
       <CustomerDashboardLayout currentPage="orders" userEmail={userEmail} userName={userName}>
-        <div style={{
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          minHeight: '50vh'
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              border: '4px solid #e5e7eb',
-              borderTop: '4px solid #3b82f6',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              margin: '0 auto 1rem'
-            }} />
-            <p style={{ color: '#6b7280' }}>Loading current orders...</p>
-          </div>
-        </div>
+        <LoadingBlock label="Loading current orders..." />
       </CustomerDashboardLayout>
     )
   }
 
   return (
     <CustomerDashboardLayout currentPage="orders" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: '1200px' }}>
-        {/* Header */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '2rem'
-        }}>
-          <div>
-            <h1 style={{
-              fontSize: '2rem',
-              fontWeight: 'bold',
-              color: '#111827',
-              marginBottom: '0.5rem'
-            }}>
-              Current Orders
-            </h1>
-            <p style={{ color: '#6b7280' }}>
-              Track your active laundry orders
-            </p>
-          </div>
-        </div>
+      <div className="max-w-5xl">
+        <PageHeader title="Current Orders" description="Track your active laundry orders" />
 
-        {/* Orders List */}
         {orders.length === 0 ? (
-          <div style={{
-            backgroundColor: 'white',
-            borderRadius: '12px',
-            padding: '3rem',
-            textAlign: 'center',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📦</div>
-            <p style={{ color: '#6b7280', fontSize: '1.125rem', marginBottom: '1rem' }}>
-              No current orders
-            </p>
-            <p style={{ color: '#9ca3af', marginBottom: '2rem' }}>
-              Your active orders will appear here
-            </p>
-            <button
-              onClick={() => router.push('/book-service')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.75rem 1.5rem',
-                backgroundColor: '#3b82f6',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontWeight: '500'
-              }}
-            >
-              Book New Service
-            </button>
-          </div>
+          <EmptyState
+            icon={<PackageOpen className="h-6 w-6" />}
+            title="No current orders"
+            description="Your active orders will appear here"
+            action={
+              <Link href="/book-service" className={buttonStyles()}>
+                Book New Service
+              </Link>
+            }
+          />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-            {orders.map((order) => (
-              <CurrentOrderCard
-                key={order.id}
-                order={order}
-                getStatusColor={getStatusColor}
-                getStatusLabel={getStatusLabel}
-                getStatusDescription={getStatusDescription}
-              />
-            ))}
+          <div ref={listRef} className="flex flex-col gap-4">
+            {orders.map((order) => {
+              const detailRows: Array<{ label: string; value: string }> = []
+              if (order.pickupDate) detailRows.push({ label: 'Pickup Date', value: new Date(order.pickupDate).toLocaleDateString() })
+              if (order.deliveryDate) detailRows.push({ label: 'Delivery Date', value: new Date(order.deliveryDate).toLocaleDateString() })
+              if (order.pickupRider) detailRows.push({ label: 'Pickup Rider', value: `${order.pickupRider.firstName} ${order.pickupRider.lastName} (${order.pickupRider.phone})` })
+              if (order.deliveryRider) detailRows.push({ label: 'Delivery Rider', value: `${order.deliveryRider.firstName} ${order.deliveryRider.lastName} (${order.deliveryRider.phone})` })
+              if (order.specialInstructions) detailRows.push({ label: 'Special Instructions', value: order.specialInstructions })
+              return (
+                <ExpandableOrderCard
+                  key={order.id}
+                  order={order}
+                  statusText={getStatusLabel(order.status)}
+                  description={getStatusDescription(order.status)}
+                  dateLabel="Ordered"
+                  dateValue={new Date(order.createdAt).toLocaleDateString()}
+                  detailRows={detailRows}
+                  progress={<OrderProgressStepper status={order.status} />}
+                />
+              )
+            })}
           </div>
         )}
       </div>
-
-      <style jsx>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
     </CustomerDashboardLayout>
-  )
-}
-
-interface CurrentOrderCardProps {
-  order: Order
-  getStatusColor: (status: string) => string
-  getStatusLabel: (status: string) => string
-  getStatusDescription: (status: string) => string
-}
-
-function CurrentOrderCard({ order, getStatusColor, getStatusLabel, getStatusDescription }: CurrentOrderCardProps) {
-  const [isExpanded, setIsExpanded] = useState(false)
-
-  return (
-    <div style={{
-      backgroundColor: 'white',
-      borderRadius: '12px',
-      padding: '1.5rem',
-      boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-      border: '1px solid #f3f4f6'
-    }}>
-      {/* Order Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
-            <h3 style={{
-              fontSize: '1.125rem',
-              fontWeight: '600',
-              color: '#111827',
-              margin: 0
-            }}>
-              {order.orderNumber}
-            </h3>
-            <div style={{
-              backgroundColor: getStatusColor(order.status) + '15',
-              color: getStatusColor(order.status),
-              padding: '0.25rem 0.75rem',
-              borderRadius: '9999px',
-              fontSize: '0.75rem',
-              fontWeight: '500'
-            }}>
-              {getStatusLabel(order.status)}
-            </div>
-          </div>
-
-          <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '0.5rem' }}>
-            {getStatusDescription(order.status)}
-          </p>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem' }}>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Store:</strong> {order.store.name}, {order.store.city}
-            </p>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Items:</strong> {order.itemsCount} items
-            </p>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Total:</strong> ₹{order.totalAmount}
-            </p>
-            <p style={{ fontSize: '0.875rem', color: '#6b7280', margin: 0 }}>
-              <strong>Ordered:</strong> {new Date(order.createdAt).toLocaleDateString()}
-            </p>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-          <button
-            onClick={() => setIsExpanded(!isExpanded)}
-            style={{
-              padding: '0.5rem',
-              border: '1px solid #d1d5db',
-              borderRadius: '6px',
-              backgroundColor: 'white',
-              cursor: 'pointer',
-              fontSize: '0.75rem',
-              color: '#6b7280'
-            }}
-          >
-            {isExpanded ? '▲ Less' : '▼ More'}
-          </button>
-        </div>
-      </div>
-
-      {/* Expanded Details */}
-      {isExpanded && (
-        <div style={{
-          borderTop: '1px solid #f3f4f6',
-          paddingTop: '1rem',
-          marginTop: '1rem',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '1.5rem'
-        }}>
-          {/* Items */}
-          <div>
-            <h4 style={{ fontSize: '0.875rem', fontWeight: '600', color: '#111827', marginBottom: '0.5rem' }}>
-              Items ({order.items.length})
-            </h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {order.items.map((item) => (
-                <div key={item.id} style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: '0.5rem',
-                  backgroundColor: '#f9fafb',
-                  borderRadius: '6px',
-                  fontSize: '0.875rem'
-                }}>
-                  <div>
-                    <span>{item.quantity}x {item.service.name}</span>
-                    {item.notes && (
-                      <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>
-                        Note: {item.notes}
-                      </div>
-                    )}
-                  </div>
-                  <span>₹{item.price}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Order Details */}
-          <div>
-            <h4 style={{ fontSize: '0.875rem', fontWeight: '600', color: '#111827', marginBottom: '0.5rem' }}>
-              Order Details
-            </h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.875rem' }}>
-              <div>
-                <span style={{ color: '#6b7280' }}>Payment Status: </span>
-                <span style={{
-                  color: order.paymentStatus === 'PAID' ? '#059669' : '#f59e0b',
-                  fontWeight: '500'
-                }}>
-                  {order.paymentStatus === 'PAID' ? '✅ Paid' : '⏳ Pending'}
-                </span>
-              </div>
-              {order.pickupDate && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Pickup Date: </span>
-                  <span>{new Date(order.pickupDate).toLocaleDateString()}</span>
-                </div>
-              )}
-              {order.deliveryDate && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Delivery Date: </span>
-                  <span>{new Date(order.deliveryDate).toLocaleDateString()}</span>
-                </div>
-              )}
-              {order.pickupRider && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Pickup Rider: </span>
-                  <span>{order.pickupRider.firstName} {order.pickupRider.lastName} ({order.pickupRider.phone})</span>
-                </div>
-              )}
-              {order.deliveryRider && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Delivery Rider: </span>
-                  <span>{order.deliveryRider.firstName} {order.deliveryRider.lastName} ({order.deliveryRider.phone})</span>
-                </div>
-              )}
-              {order.specialInstructions && (
-                <div>
-                  <span style={{ color: '#6b7280' }}>Special Instructions: </span>
-                  <span>{order.specialInstructions}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
   )
 }

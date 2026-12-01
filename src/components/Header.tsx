@@ -3,14 +3,22 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useSession, signOut as nextAuthSignOut } from 'next-auth/react'
-import styles from './Header.module.css'
+import { CalendarDays, LayoutDashboard, LogIn, LogOut, Mail, MapPin, Menu, MessageCircle, Tag, X } from 'lucide-react'
+import { cn } from '@/components/ui/cn'
+
+const WHATSAPP_URL = 'https://api.whatsapp.com/send/?phone=919888477748&text&type=phone_number&app_absent=0'
+
+// Public storefront routes get the dark floating-pill header.
+const PUBLIC_ROUTES = ['/', '/pricing', '/book-service', '/locations', '/contact']
 
 export default function Header() {
-  const { data: session, status } = useSession()
+  const { data: session } = useSession()
   const router = useRouter()
+  const pathname = usePathname()
   const [localRole, setLocalRole] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const isLoggedIn = Boolean(session || localRole)
 
   // Check localStorage on mount and set up storage listener
@@ -58,7 +66,7 @@ export default function Header() {
   const shouldShowPublicNav = () => {
     const rawRole = (session?.user?.role ?? localRole ?? '') as string
     const role = rawRole.toString().trim().toLowerCase()
-    
+
     // Show public nav if:
     // 1. No session and no local role (not logged in)
     // 2. Role is customer/user
@@ -133,104 +141,167 @@ export default function Header() {
     router.push('/auth/signin')
   }
 
-  return (
-    <header className={styles.header}>
-      {/* Decorative background elements */}
-      <div className={styles.backgroundDecor} />
-      <div className={styles.decorElement1} />
-      <div className={styles.decorElement2} />
+  const showPublicNav = shouldShowPublicNav()
+  const closeMenu = () => setMenuOpen(false)
 
-      <div className={styles.container}>
-        <div className={styles.headerGrid}>
+  // Dark floating glass pill on the public storefront; crisp light bar everywhere else (customer, auth, admin...).
+  const dark = PUBLIC_ROUTES.includes(pathname)
+  const overlayHome = dark && pathname === '/' // hero canvas flows behind the pill
 
-          {/* Left - Logo */}
-          <div className={styles.logoContainer}>
-            <Link href="/" className={styles.logoLink}>
-              <Image
-                src="/logo.png"
-                alt="Washland Logo"
-                width={160}
-                height={63}
-                className={styles.logo}
-              />
-            </Link>
-          </div>
+  const navLink = dark
+    ? 'inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white cursor-pointer'
+    : 'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-navy transition-colors hover:bg-slate-100 cursor-pointer'
+  const navIcon = dark ? 'h-4 w-4 text-slate-400' : 'h-4 w-4 text-slate-500'
+  const bookNow = dark
+    ? 'inline-flex items-center gap-2 rounded-full bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(56,189,248,0.45)] transition-colors hover:bg-sky-400'
+    : 'inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-hover'
+  const whatsapp = dark
+    ? 'inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-2 text-sm font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20'
+    : 'inline-flex items-center gap-2 rounded-lg border border-accent/40 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100'
 
-          {/* Center Navigation - Main menu items */}
-          {shouldShowPublicNav() && (
-            <nav className={styles.navLeft}>
-            {!isLoggedIn && (
-              <>
-                <Link href="/pricing" className={styles.navItem}>
-                  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
-                  </svg>
-                  <span>Pricing</span>
-                </Link>
-              </>
-            )}
+  const publicLinks = showPublicNav && (
+    <>
+      {!isLoggedIn && (
+        <Link href="/pricing" className={navLink} onClick={closeMenu}>
+          <Tag className={navIcon} aria-hidden />
+          Pricing
+        </Link>
+      )}
+      {dark && !isLoggedIn && (
+        <>
+          <Link href="/locations" className={navLink} onClick={closeMenu}>
+            <MapPin className={navIcon} aria-hidden />
+            Locations
+          </Link>
+          <Link href="/contact" className={navLink} onClick={closeMenu}>
+            <Mail className={navIcon} aria-hidden />
+            Contact
+          </Link>
+        </>
+      )}
+      <Link href="/book-service" className={bookNow} onClick={closeMenu}>
+        <CalendarDays className="h-4 w-4" aria-hidden />
+        Book Now
+      </Link>
+      <a
+        href={WHATSAPP_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={whatsapp}
+        onClick={closeMenu}
+      >
+        <MessageCircle className="h-4 w-4" aria-hidden />
+        Book via WhatsApp
+      </a>
+    </>
+  )
 
-            <Link href="/book-service" className={`${styles.navItem} ${styles.bookNowButton}`}>
-              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              <span>Book Now</span>
-            </Link>
+  const authLinks = (
+    <>
+      {isLoggedIn && (
+        <button type="button" onClick={() => { closeMenu(); openDashboard() }} className={navLink}>
+          <LayoutDashboard className={navIcon} aria-hidden />
+          Dashboard
+        </button>
+      )}
+      {isLoggedIn ? (
+        <button type="button" onClick={() => { closeMenu(); handleSignOut() }} className={navLink}>
+          <LogOut className={navIcon} aria-hidden />
+          Sign out
+        </button>
+      ) : (
+        <Link href="/auth/signin" className={navLink} onClick={closeMenu}>
+          <LogIn className={navIcon} aria-hidden />
+          Sign in
+        </Link>
+      )}
+    </>
+  )
 
-            <a 
-              href="https://api.whatsapp.com/send/?phone=919888477748&text&type=phone_number&app_absent=0"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`${styles.navItem} ${styles.whatsappButton}`}
+  const logo = (
+    <Link
+      href="/"
+      className={cn('flex shrink-0 items-center', dark && 'rounded-full bg-white/95 px-3 py-1')}
+      aria-label="Washland home"
+    >
+      <Image src="/logo.png" alt="Washland Logo" width={160} height={63} className={cn('w-auto', dark ? 'h-8' : 'h-10')} priority />
+    </Link>
+  )
+
+  const toggle = (
+    <button
+      type="button"
+      className={cn(
+        'inline-flex h-10 w-10 cursor-pointer items-center justify-center md:hidden',
+        dark ? 'rounded-full text-slate-200 hover:bg-white/10' : 'rounded-lg text-navy hover:bg-slate-100'
+      )}
+      aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+      aria-expanded={menuOpen}
+      onClick={() => setMenuOpen((v) => !v)}
+    >
+      {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+    </button>
+  )
+
+  if (dark) {
+    return (
+      // Zero-height sticky shell on the home page so the hero flows behind the pill; reserves its height elsewhere.
+      <header className={cn('pointer-events-none sticky top-0 z-50', overlayHome ? 'h-0' : 'h-[4.5rem]')}>
+        <div className="relative px-4 pt-4">
+          <div className="pointer-events-auto relative mx-auto max-w-6xl">
+            <div className="flex h-14 items-center justify-between gap-4 rounded-full border border-white/10 bg-[#060B14]/75 px-4 shadow-[0_8px_32px_rgba(0,0,0,0.4)] backdrop-blur-xl sm:px-6">
+              {logo}
+
+              {/* Desktop nav */}
+              <nav className="hidden items-center gap-1.5 md:flex" aria-label="Main">
+                {publicLinks}
+                <span className="mx-1 h-6 w-px bg-white/10" aria-hidden />
+                {authLinks}
+              </nav>
+
+              {toggle}
+            </div>
+
+            {/* Mobile drawer */}
+            <nav
+              aria-label="Mobile"
+              className={cn(
+                'absolute inset-x-0 top-full mt-2 flex-col items-stretch gap-2 rounded-3xl border border-white/10 bg-[#060B14]/90 p-3 shadow-[0_8px_32px_rgba(0,0,0,0.5)] backdrop-blur-xl md:hidden',
+                menuOpen ? 'flex' : 'hidden'
+              )}
             >
-              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-              </svg>
-              <span>Book via WhatsApp</span>
-            </a>
-          </nav>
-          )}
-
-          {/* Right Navigation - Auth buttons */}
-          <nav className={styles.navRight}>
-            {/* Dashboard button - visible when user is signed in */}
-            {(session || localRole) && (
-              <button 
-                onClick={openDashboard} 
-                className={`${styles.navItem} ${styles.dashboardButton}`}
-              >
-                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-                </svg>
-                <span>Dashboard</span>
-              </button>
-            )}
-
-            {/* Sign in / Sign out */}
-            {session || localRole ? (
-              <button 
-                onClick={handleSignOut} 
-                className={`${styles.navItem} ${styles.signOutButton}`}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21H5a2 2 0 01-2-2V5a2 2 0 012-2h2" />
-                </svg>
-                <span>Sign out</span>
-              </button>
-            ) : (
-              <Link href="/auth/signin" className={`${styles.navItem} ${styles.signInButton}`}>
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-                <span>Sign in</span>
-              </Link>
-            )}
-          </nav>
+              {publicLinks}
+              {authLinks}
+            </nav>
+          </div>
         </div>
+      </header>
+    )
+  }
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        {logo}
+
+        {/* Desktop nav */}
+        <nav className="hidden items-center gap-2 md:flex" aria-label="Main">
+          {publicLinks}
+          <span className="mx-1 h-6 w-px bg-border" aria-hidden />
+          {authLinks}
+        </nav>
+
+        {toggle}
       </div>
+
+      {/* Mobile menu */}
+      <nav
+        aria-label="Mobile"
+        className={cn('border-t border-slate-200 bg-white px-4 py-3 md:hidden', menuOpen ? 'flex flex-col items-stretch gap-2' : 'hidden')}
+      >
+        {publicLinks}
+        {authLinks}
+      </nav>
     </header>
   )
 }
-

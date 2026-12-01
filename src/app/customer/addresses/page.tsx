@@ -1,9 +1,12 @@
 "use client"
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { Badge, Button, Card, EmptyState, Input, Modal, Select, cn } from '@/components/ui'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
+import { Loader2, MapPin, Pencil, Plus, Star, Trash2 } from 'lucide-react'
 
 interface Address {
   id: string
@@ -20,6 +23,7 @@ interface Address {
 export default function CustomerAddressesPage() {
   const router = useRouter()
   const toast = useToast()
+  const rootRef = useRef<HTMLDivElement>(null)
   const [addresses, setAddresses] = useState<Address[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -27,7 +31,7 @@ export default function CustomerAddressesPage() {
   const [userName, setUserName] = useState('')
   const [showAddForm, setShowAddForm] = useState(false)
   const [editingAddress, setEditingAddress] = useState<Address | null>(null)
-  
+
   // Form fields
   const [type, setType] = useState<'HOME' | 'WORK' | 'OTHER'>('HOME')
   const [address, setAddress] = useState('')
@@ -37,12 +41,23 @@ export default function CustomerAddressesPage() {
   const [pincode, setPincode] = useState('')
   const [isDefault, setIsDefault] = useState(false)
 
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from('[data-anim="addr"]', { y: 16, opacity: 0, duration: 0.45, stagger: 0.08, ease: 'power2.out', clearProps: 'all' })
+      })
+      return () => mm.revert()
+    },
+    { scope: rootRef, dependencies: [loading, addresses.length] }
+  )
+
   useEffect(() => {
     const email = localStorage.getItem('userEmail') || ''
     const name = localStorage.getItem('userName') || 'Customer'
     setUserEmail(email)
     setUserName(name)
-    
+
     fetchAddresses()
   }, [])
 
@@ -119,10 +134,10 @@ export default function CustomerAddressesPage() {
         isDefault
       }
 
-      const url = editingAddress 
+      const url = editingAddress
         ? `/api/customer/addresses/${editingAddress.id}`
         : '/api/customer/addresses'
-      
+
       const method = editingAddress ? 'PUT' : 'POST'
 
       const response = await fetch(url, {
@@ -204,27 +219,14 @@ export default function CustomerAddressesPage() {
     }
   }
 
+  const typeTone = (t: Address['type']) => (t === 'HOME' ? 'success' : t === 'WORK' ? 'warning' : 'primary')
+
   if (loading) {
     return (
       <CustomerDashboardLayout currentPage="addresses" userEmail={userEmail} userName={userName}>
-        <div style={{ 
-          display: 'flex', 
-          justifyContent: 'center', 
-          alignItems: 'center', 
-          minHeight: '50vh' 
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ 
-              width: '40px', 
-              height: '40px', 
-              border: '4px solid #e5e7eb', 
-              borderTop: '4px solid #3b82f6',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              margin: '0 auto 1rem'
-            }} />
-            <p style={{ color: '#6b7280' }}>Loading addresses...</p>
-          </div>
+        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-slate-500" role="status">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden />
+          <p className="text-sm">Loading addresses...</p>
         </div>
       </CustomerDashboardLayout>
     )
@@ -232,457 +234,133 @@ export default function CustomerAddressesPage() {
 
   return (
     <CustomerDashboardLayout currentPage="addresses" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: '800px' }}>
-        {/* Header */}
-        <div style={{ 
-          display: 'flex', 
-          justifyContent: 'space-between', 
-          alignItems: 'center',
-          marginBottom: '2rem' 
-        }}>
+      <div ref={rootRef} className="mx-auto max-w-3xl">
+        <div data-anim="addr" className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 style={{ 
-              fontSize: '2rem', 
-              fontWeight: 'bold', 
-              color: '#111827',
-              marginBottom: '0.5rem'
-            }}>
-              My Addresses
-            </h1>
-            <p style={{ color: '#6b7280' }}>
-              Manage your delivery addresses
-            </p>
+            <h1 className="text-2xl font-bold text-navy">My Addresses</h1>
+            <p className="text-sm text-slate-500">Manage your delivery addresses</p>
           </div>
-          <button
-            onClick={() => setShowAddForm(true)}
-            style={{
-              padding: '0.75rem 1.5rem',
-              backgroundColor: '#3b82f6',
-              color: 'white',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '0.875rem',
-              fontWeight: '500',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem'
-            }}
-          >
-            <span style={{ fontSize: '1.25rem' }}>+</span>
+          <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setShowAddForm(true)}>
             Add Address
-          </button>
+          </Button>
         </div>
 
-        {/* Add/Edit Form */}
-        {showAddForm && (
-          <div style={{
-            backgroundColor: 'white',
-            padding: '2rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6',
-            marginBottom: '2rem'
-          }}>
-            <div style={{ 
-              display: 'flex', 
-              justifyContent: 'space-between', 
-              alignItems: 'center',
-              marginBottom: '1.5rem' 
-            }}>
-              <h2 style={{ 
-                fontSize: '1.25rem', 
-                fontWeight: '600', 
-                color: '#111827'
-              }}>
-                {editingAddress ? 'Edit Address' : 'Add New Address'}
-              </h2>
-              <button
-                onClick={resetForm}
-                style={{
-                  padding: '0.5rem',
-                  backgroundColor: 'transparent',
-                  border: 'none',
-                  color: '#6b7280',
-                  cursor: 'pointer',
-                  fontSize: '1.5rem'
-                }}
-              >
-                ×
-              </button>
+        <Modal
+          open={showAddForm}
+          onClose={resetForm}
+          title={editingAddress ? 'Edit Address' : 'Add New Address'}
+          footer={
+            <>
+              <Button variant="secondary" onClick={resetForm}>Cancel</Button>
+              <Button type="submit" form="address-form" loading={saving}>
+                {saving ? 'Saving...' : (editingAddress ? 'Update Address' : 'Add Address')}
+              </Button>
+            </>
+          }
+        >
+          <form id="address-form" onSubmit={handleSubmit} className="space-y-4">
+            <Select
+              label="Address Type *"
+              value={type}
+              onChange={(e) => setType(e.target.value as 'HOME' | 'WORK' | 'OTHER')}
+              required
+            >
+              <option value="HOME">Home</option>
+              <option value="WORK">Work</option>
+              <option value="OTHER">Other</option>
+            </Select>
+
+            <div>
+              <label htmlFor="addr-full" className="mb-1.5 block text-sm font-medium text-navy">Full Address *</label>
+              <textarea
+                id="addr-full"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                required
+                rows={3}
+                placeholder="House/Flat number, Building name, Street, Area"
+                className="block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
             </div>
 
-            <form onSubmit={handleSubmit}>
-              <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ 
-                  display: 'block', 
-                  fontSize: '0.875rem', 
-                  fontWeight: '500', 
-                  color: '#374151', 
-                  marginBottom: '0.5rem' 
-                }}>
-                  Address Type *
-                </label>
-                <select
-                  value={type}
-                  onChange={(e) => setType(e.target.value as 'HOME' | 'WORK' | 'OTHER')}
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem'
-                  }}
-                >
-                  <option value="HOME">Home</option>
-                  <option value="WORK">Work</option>
-                  <option value="OTHER">Other</option>
-                </select>
-              </div>
+            <Input
+              label="Landmark"
+              type="text"
+              value={landmark}
+              onChange={(e) => setLandmark(e.target.value)}
+              placeholder="Near metro station, hospital, etc."
+            />
 
-              <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ 
-                  display: 'block', 
-                  fontSize: '0.875rem', 
-                  fontWeight: '500', 
-                  color: '#374151', 
-                  marginBottom: '0.5rem' 
-                }}>
-                  Full Address *
-                </label>
-                <textarea
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  required
-                  rows={3}
-                  placeholder="House/Flat number, Building name, Street, Area"
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    resize: 'vertical'
-                  }}
-                />
-              </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Input label="City *" type="text" value={city} onChange={(e) => setCity(e.target.value)} required />
+              <Input label="State *" type="text" value={state} onChange={(e) => setState(e.target.value)} required />
+              <Input
+                label="Pincode *"
+                type="text"
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value)}
+                required
+                pattern="[0-9]{6}"
+                placeholder="600001"
+              />
+            </div>
 
-              <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ 
-                  display: 'block', 
-                  fontSize: '0.875rem', 
-                  fontWeight: '500', 
-                  color: '#374151', 
-                  marginBottom: '0.5rem' 
-                }}>
-                  Landmark
-                </label>
-                <input
-                  type="text"
-                  value={landmark}
-                  onChange={(e) => setLandmark(e.target.value)}
-                  placeholder="Near metro station, hospital, etc."
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem'
-                  }}
-                />
-              </div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-navy">
+              <input
+                type="checkbox"
+                checked={isDefault}
+                onChange={(e) => setIsDefault(e.target.checked)}
+                className="h-4 w-4 rounded border-border accent-primary"
+              />
+              Set as default address
+            </label>
+          </form>
+        </Modal>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-                <div>
-                  <label style={{ 
-                    display: 'block', 
-                    fontSize: '0.875rem', 
-                    fontWeight: '500', 
-                    color: '#374151', 
-                    marginBottom: '0.5rem' 
-                  }}>
-                    City *
-                  </label>
-                  <input
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '0.875rem'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ 
-                    display: 'block', 
-                    fontSize: '0.875rem', 
-                    fontWeight: '500', 
-                    color: '#374151', 
-                    marginBottom: '0.5rem' 
-                  }}>
-                    State *
-                  </label>
-                  <input
-                    type="text"
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '0.875rem'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ 
-                    display: 'block', 
-                    fontSize: '0.875rem', 
-                    fontWeight: '500', 
-                    color: '#374151', 
-                    marginBottom: '0.5rem' 
-                  }}>
-                    Pincode *
-                  </label>
-                  <input
-                    type="text"
-                    value={pincode}
-                    onChange={(e) => setPincode(e.target.value)}
-                    required
-                    pattern="[0-9]{6}"
-                    placeholder="600001"
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '0.875rem'
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ 
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  fontSize: '0.875rem',
-                  cursor: 'pointer'
-                }}>
-                  <input
-                    type="checkbox"
-                    checked={isDefault}
-                    onChange={(e) => setIsDefault(e.target.checked)}
-                    style={{ marginRight: '0.25rem' }}
-                  />
-                  Set as default address
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{
-                    padding: '0.75rem 1.5rem',
-                    backgroundColor: saving ? '#9ca3af' : '#3b82f6',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    fontWeight: '500',
-                    cursor: saving ? 'not-allowed' : 'pointer'
-                  }}
-                >
-                  {saving ? 'Saving...' : (editingAddress ? 'Update Address' : 'Add Address')}
-                </button>
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  style={{
-                    padding: '0.75rem 1.5rem',
-                    backgroundColor: 'transparent',
-                    color: '#6b7280',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    fontSize: '0.875rem',
-                    fontWeight: '500',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Addresses List */}
         {addresses.length === 0 ? (
-          <div style={{
-            backgroundColor: 'white',
-            padding: '3rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6',
-            textAlign: 'center'
-          }}>
-            <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📍</div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: '600', color: '#111827', marginBottom: '0.5rem' }}>
-              No addresses added
-            </h3>
-            <p style={{ color: '#6b7280', marginBottom: '1.5rem' }}>
-              Add your first delivery address to get started
-            </p>
-            <button
-              onClick={() => setShowAddForm(true)}
-              style={{
-                padding: '0.75rem 1.5rem',
-                backgroundColor: '#3b82f6',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                fontSize: '0.875rem',
-                fontWeight: '500',
-                cursor: 'pointer'
-              }}
-            >
-              Add Address
-            </button>
+          <div data-anim="addr">
+            <EmptyState
+              icon={<MapPin className="h-6 w-6" />}
+              title="No addresses added"
+              description="Add your first delivery address to get started"
+              action={<Button onClick={() => setShowAddForm(true)}>Add Address</Button>}
+            />
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: '1rem' }}>
+          <div className="grid gap-4 sm:grid-cols-2">
             {addresses.map((addr) => (
-              <div
+              <Card
                 key={addr.id}
-                style={{
-                  backgroundColor: 'white',
-                  padding: '1.5rem',
-                  borderRadius: '12px',
-                  boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-                  border: addr.isDefault ? '2px solid #3b82f6' : '1px solid #f3f4f6',
-                  position: 'relative'
-                }}
+                data-anim="addr"
+                className={cn('flex flex-col', addr.isDefault && 'border-primary ring-1 ring-primary')}
               >
-                {addr.isDefault && (
-                  <div style={{
-                    position: 'absolute',
-                    top: '1rem',
-                    right: '1rem',
-                    backgroundColor: '#3b82f6',
-                    color: 'white',
-                    padding: '0.25rem 0.75rem',
-                    borderRadius: '12px',
-                    fontSize: '0.75rem',
-                    fontWeight: '500'
-                  }}>
-                    Default
-                  </div>
-                )}
-
-                <div style={{ marginBottom: '1rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
-                    <span style={{
-                      backgroundColor: addr.type === 'HOME' ? '#10b981' : addr.type === 'WORK' ? '#f59e0b' : '#8b5cf6',
-                      color: 'white',
-                      padding: '0.25rem 0.75rem',
-                      borderRadius: '12px',
-                      fontSize: '0.75rem',
-                      fontWeight: '500'
-                    }}>
-                      {addr.type}
-                    </span>
-                  </div>
-
-                  <p style={{ color: '#111827', fontSize: '0.875rem', lineHeight: '1.5', marginBottom: '0.5rem' }}>
-                    {addr.address}
-                  </p>
-                  
-                  {addr.landmark && (
-                    <p style={{ color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.5rem' }}>
-                      Near: {addr.landmark}
-                    </p>
-                  )}
-
-                  <p style={{ color: '#6b7280', fontSize: '0.875rem' }}>
-                    {addr.city}, {addr.state} - {addr.pincode}
-                  </p>
+                <div className="mb-3 flex items-center gap-2">
+                  <Badge tone={typeTone(addr.type)}>{addr.type}</Badge>
+                  {addr.isDefault && <Badge tone="primary">Default</Badge>}
                 </div>
-
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <button
-                    onClick={() => handleEdit(addr)}
-                    style={{
-                      padding: '0.5rem 1rem',
-                      backgroundColor: 'transparent',
-                      color: '#3b82f6',
-                      border: '1px solid #3b82f6',
-                      borderRadius: '6px',
-                      fontSize: '0.75rem',
-                      fontWeight: '500',
-                      cursor: 'pointer'
-                    }}
-                  >
+                <div className="flex-1 space-y-1">
+                  <p className="text-sm leading-relaxed text-navy">{addr.address}</p>
+                  {addr.landmark && <p className="text-sm text-slate-500">Near: {addr.landmark}</p>}
+                  <p className="text-sm text-slate-500">{addr.city}, {addr.state} - {addr.pincode}</p>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={() => handleEdit(addr)}>
                     Edit
-                  </button>
-
+                  </Button>
                   {!addr.isDefault && (
-                    <button
-                      onClick={() => setAsDefault(addr.id)}
-                      style={{
-                        padding: '0.5rem 1rem',
-                        backgroundColor: 'transparent',
-                        color: '#10b981',
-                        border: '1px solid #10b981',
-                        borderRadius: '6px',
-                        fontSize: '0.75rem',
-                        fontWeight: '500',
-                        cursor: 'pointer'
-                      }}
-                    >
+                    <Button size="sm" variant="secondary" leftIcon={<Star className="h-3.5 w-3.5" />} onClick={() => setAsDefault(addr.id)}>
                       Set Default
-                    </button>
+                    </Button>
                   )}
-
-                  <button
-                    onClick={() => handleDelete(addr.id)}
-                    style={{
-                      padding: '0.5rem 1rem',
-                      backgroundColor: 'transparent',
-                      color: '#dc2626',
-                      border: '1px solid #dc2626',
-                      borderRadius: '6px',
-                      fontSize: '0.75rem',
-                      fontWeight: '500',
-                      cursor: 'pointer'
-                    }}
-                  >
+                  <Button size="sm" variant="danger" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => handleDelete(addr.id)}>
                     Delete
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
         )}
       </div>
-      
-      <style jsx>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
     </CustomerDashboardLayout>
   )
 }

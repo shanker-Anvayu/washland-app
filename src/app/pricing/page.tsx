@@ -1,9 +1,14 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
+import { Shirt, BedDouble, Footprints, ShoppingBag, Zap, Check, Phone, ChevronDown } from "lucide-react"
 import { useToast } from "@/components/ToastProvider"
 import { payWithRazorpay } from "@/lib/payments/client"
+import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
+import { Button, cn } from "@/components/ui"
+import SectionHeader from "@/components/home/fx/SectionHeader"
+import TiltCard from "@/components/home/fx/TiltCard"
 
 type Service = {
   id: string
@@ -11,9 +16,12 @@ type Service = {
   description?: string
   price: number
   unit?: string
+  category?: string
 }
 
 type ServiceIconKind = "shirt" | "linen" | "shoe" | "bag" | "express"
+
+const ICONS = { shirt: Shirt, linen: BedDouble, shoe: Footprints, bag: ShoppingBag, express: Zap }
 
 type Store = {
   id: string
@@ -56,58 +64,6 @@ function detectServiceIcon(name: string, description: string): ServiceIconKind {
   return "shirt"
 }
 
-function ServiceIcon({ kind }: { kind: ServiceIconKind }) {
-  const common = {
-    width: "24",
-    height: "24",
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "#1e40af",
-    strokeWidth: "1.8",
-  }
-
-  if (kind === "linen") {
-    return (
-      <svg {...common}>
-        <rect x="4" y="5" width="16" height="14" rx="2" />
-        <path d="M8 9h8M8 13h6" />
-      </svg>
-    )
-  }
-
-  if (kind === "shoe") {
-    return (
-      <svg {...common}>
-        <path d="M3 15c2 0 3-2 5-2s3 2 5 2h8v3H3z" />
-        <path d="M6 13V9l4 2" />
-      </svg>
-    )
-  }
-
-  if (kind === "bag") {
-    return (
-      <svg {...common}>
-        <rect x="5" y="8" width="14" height="11" rx="2" />
-        <path d="M9 8V7a3 3 0 0 1 6 0v1" />
-      </svg>
-    )
-  }
-
-  if (kind === "express") {
-    return (
-      <svg {...common}>
-        <path d="M13 2L4 14h6l-1 8 9-12h-6z" />
-      </svg>
-    )
-  }
-
-  return (
-    <svg {...common}>
-      <path d="M8 4l2 3h4l2-3 3 2-2 4v9H5v-9L3 6z" />
-    </svg>
-  )
-}
-
 export default function PricingPage() {
   const router = useRouter()
   const toast = useToast()
@@ -118,6 +74,9 @@ export default function PricingPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [buyingPlanId, setBuyingPlanId] = useState<string | null>(null)
+  const [activeCategory, setActiveCategory] = useState("all")
+  const containerRef = useRef<HTMLElement>(null)
+  const headerAnimated = useRef(false)
 
   useEffect(() => {
     let mounted = true
@@ -162,6 +121,37 @@ export default function PricingPage() {
   }, [])
 
   const hasGlobalPlans = useMemo(() => plans.some((plan) => !plan.storeId), [plans])
+
+  // Categories are only shown when the pricing data actually carries them.
+  const categories = useMemo(() => {
+    const values = new Set<string>()
+    services.forEach((s) => {
+      const c = s.category?.trim()
+      if (c) values.add(c)
+    })
+    return Array.from(values)
+  }, [services])
+
+  const visibleServices = useMemo(() => {
+    if (activeCategory === "all") return services
+    return services.filter((s) => (s.category || "").trim() === activeCategory)
+  }, [services, activeCategory])
+
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        if (!headerAnimated.current) {
+          headerAnimated.current = true
+          gsap.from(".js-head > *", { opacity: 0, y: 16, duration: 0.6, stagger: 0.1, ease: "power2.out", clearProps: "all" })
+        }
+        gsap.from(".js-plan-card", { opacity: 0, y: 50, rotationX: -18, transformPerspective: 900, transformOrigin: "50% 100%", duration: 0.8, stagger: 0.1, ease: "power3.out", clearProps: "transform,opacity" })
+        gsap.from(".js-price-card", { opacity: 0, y: 40, rotationX: -18, transformPerspective: 900, transformOrigin: "50% 100%", duration: 0.6, stagger: { amount: 0.5, from: "start", grid: "auto" }, ease: "power3.out", clearProps: "transform,opacity" })
+      })
+      return () => mm.revert()
+    },
+    { scope: containerRef, dependencies: [loading, error, activeCategory], revertOnUpdate: true }
+  )
 
   const buyPlan = async (plan: Plan) => {
     const resolvedStoreId = plan.storeId || selectedStoreId
@@ -218,15 +208,11 @@ export default function PricingPage() {
   }
 
   if (loading) {
-    return <main style={{ padding: "4rem 1rem", textAlign: "center" }}>Loading pricing...</main>
+    return <main className="-mt-[4.5rem] min-h-[70vh] bg-[#060B14] px-4 pb-24 pt-40 text-center text-slate-400">Loading pricing...</main>
   }
 
   if (error) {
-    return (
-      <main style={{ padding: "4rem 1rem", textAlign: "center", color: "#b91c1c" }}>
-        Error: {error}
-      </main>
-    )
+    return <main className="-mt-[4.5rem] min-h-[70vh] bg-[#060B14] px-4 pb-24 pt-40 text-center text-rose-400">Error: {error}</main>
   }
 
   const inrFormatter = new Intl.NumberFormat("en-IN", {
@@ -236,50 +222,57 @@ export default function PricingPage() {
   })
 
   return (
-    <main style={{ padding: "3rem 1rem" }}>
-      <div style={{ maxWidth: "80rem", margin: "0 auto", display: "grid", gap: "2.5rem" }}>
+    <main ref={containerRef} className="relative -mt-[4.5rem] min-h-screen overflow-hidden bg-[#060B14] px-4 pb-14 pt-[7.5rem] text-white sm:px-6 lg:px-8">
+      <div aria-hidden className="pointer-events-none absolute -left-40 top-0 h-[34rem] w-[34rem] rounded-full bg-[radial-gradient(closest-side,rgba(2,132,199,0.28),transparent)]" />
+      <div aria-hidden className="pointer-events-none absolute -right-32 top-[40rem] h-[30rem] w-[30rem] rounded-full bg-[radial-gradient(closest-side,rgba(56,189,248,0.16),transparent)]" />
+
+      <div className="relative mx-auto max-w-7xl space-y-20">
         <section>
-          <div style={{ textAlign: "center", marginBottom: "1.5rem" }}>
-            <h1 style={{ fontSize: "2rem", fontWeight: 700, marginBottom: "0.35rem" }}>
-              Subscription Plans
-            </h1>
-            <p style={{ color: "#6b7280", margin: 0 }}>
+          <div className="js-head mx-auto mb-10 max-w-2xl text-center">
+            <p className="font-mono text-xs tracking-[0.3em] text-sky-300">PLANS / SUBSCRIPTIONS</p>
+            <h1 className="mt-3 text-4xl font-black tracking-[-0.04em] text-white sm:text-6xl">Subscription Plans</h1>
+            <p className="mt-3 text-lg text-slate-400">
               Choose a plan and start with flexible, recurring laundry coverage.
             </p>
+            <a
+              href="tel:+919888477748"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/10 px-4 py-1.5 text-sm font-medium text-sky-200 transition-colors hover:bg-sky-500/20 focus-visible:outline-2 focus-visible:outline-sky-300"
+            >
+              <Phone className="h-4 w-4" aria-hidden /> Questions? Call +91 98884 77748
+            </a>
           </div>
 
           {hasGlobalPlans && (
-            <div style={{ maxWidth: "520px", margin: "0 auto 1.25rem auto" }}>
-              <label style={{ display: "block", marginBottom: "0.45rem", fontWeight: 600, color: "#374151" }}>
+            <div className="mx-auto mb-8 max-w-lg">
+              <label htmlFor="pricing-store" className="mb-1.5 block text-sm font-medium text-slate-200">
                 Select Store for Global Plans
               </label>
-              <select
-                value={selectedStoreId}
-                onChange={(e) => setSelectedStoreId(e.target.value)}
-                style={{
-                  width: "100%",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "0.5rem",
-                  padding: "0.65rem 0.75rem",
-                }}
-              >
-                <option value="">Choose store</option>
-                {stores.map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.name}
-                    {store.city ? ` (${store.city}${store.state ? `, ${store.state}` : ""})` : ""}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  id="pricing-store"
+                  value={selectedStoreId}
+                  onChange={(e) => setSelectedStoreId(e.target.value)}
+                  className="block h-11 w-full appearance-none rounded-xl border border-sky-400/25 bg-[#0B1528] px-4 pr-10 text-sm text-white focus:border-sky-400/60 focus:outline-none focus:ring-2 focus:ring-sky-400/30"
+                >
+                  <option value="">Choose store</option>
+                  {stores.map((store) => (
+                    <option key={store.id} value={store.id}>
+                      {store.name}
+                      {store.city ? ` (${store.city}${store.state ? `, ${store.state}` : ""})` : ""}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-300/70" aria-hidden />
+              </div>
             </div>
           )}
 
           {plans.length === 0 ? (
-            <div style={{ textAlign: "center", color: "#6b7280", padding: "1.5rem", border: "1px solid #e5e7eb", borderRadius: "0.75rem", backgroundColor: "white" }}>
-              No active subscription plans yet.
+            <div className="rounded-3xl border border-dashed border-sky-400/25 bg-[#0B1528]/90 px-6 py-14 text-center">
+              <h3 className="text-lg font-semibold text-white">No active subscription plans yet.</h3>
             </div>
           ) : (
-            <div style={{ display: "grid", gap: "1.25rem", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {plans.map((plan) => {
                 const planFormatter = new Intl.NumberFormat("en-US", {
                   style: "currency",
@@ -292,46 +285,41 @@ export default function PricingPage() {
                   : "Global plan"
 
                 return (
-                  <article key={plan.id} style={{ border: "1px solid #e5e7eb", borderRadius: "0.9rem", backgroundColor: "white", padding: "1rem", display: "grid", gap: "0.7rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "center" }}>
-                      <h3 style={{ margin: 0, color: "#111827", fontSize: "1.15rem" }}>{plan.name}</h3>
-                      <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#1d4ed8", backgroundColor: "#dbeafe", borderRadius: "999px", padding: "0.25rem 0.6rem" }}>
-                        {labelize(plan.planType)}
-                      </span>
-                    </div>
-                    <p style={{ margin: 0, color: "#6b7280", minHeight: "2.3rem" }}>{plan.description || "No description"}</p>
-                    <div style={{ color: "#111827", fontWeight: 700, fontSize: "1.4rem" }}>
-                      {planFormatter.format(plan.price)}
-                      <span style={{ fontSize: "0.85rem", color: "#6b7280", marginLeft: "0.4rem", fontWeight: 500 }}>
-                        / {labelize(plan.billingCycle)}
-                      </span>
-                    </div>
-                    <div style={{ color: "#6b7280", fontSize: "0.85rem" }}>
-                      Scope: {scopeLabel}
-                    </div>
-                    {benefits.length > 0 && (
-                      <ul style={{ margin: 0, paddingLeft: "1.1rem", color: "#374151" }}>
-                        {benefits.slice(0, 4).map((benefit: string, index: number) => (
-                          <li key={`${plan.id}-benefit-${index}`}>{benefit}</li>
-                        ))}
-                      </ul>
-                    )}
-                    <button
-                      onClick={() => buyPlan(plan)}
-                      disabled={buyingPlanId === plan.id}
-                      style={{
-                        border: "none",
-                        borderRadius: "0.55rem",
-                        backgroundColor: buyingPlanId === plan.id ? "#93c5fd" : "#2563eb",
-                        color: "white",
-                        padding: "0.65rem 0.9rem",
-                        fontWeight: 700,
-                        cursor: buyingPlanId === plan.id ? "not-allowed" : "pointer",
-                      }}
-                    >
-                      {buyingPlanId === plan.id ? "Starting..." : "Buy Plan"}
-                    </button>
-                  </article>
+                  <div key={plan.id} className="js-plan-card">
+                    <TiltCard as="div" tilt={6} className="flex h-full flex-col gap-3 p-6">
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="text-xl font-semibold tracking-tight text-white">{plan.name}</h3>
+                        <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-sky-200">
+                          {labelize(plan.planType)}
+                        </span>
+                      </div>
+                      <p className="min-h-9 text-sm text-slate-400">{plan.description || "No description"}</p>
+                      <div className="text-3xl font-black tabular-nums tracking-tight text-white">
+                        {planFormatter.format(plan.price)}
+                        <span className="ml-1.5 text-sm font-medium text-slate-400">/ {labelize(plan.billingCycle)}</span>
+                      </div>
+                      <div className="text-sm text-slate-400">Scope: {scopeLabel}</div>
+                      {benefits.length > 0 && (
+                        <ul className="space-y-2 text-sm text-slate-200">
+                          {benefits.slice(0, 4).map((benefit: string, index: number) => (
+                            <li key={`${plan.id}-benefit-${index}`} className="flex items-start gap-2.5">
+                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-400/15 text-sky-300" aria-hidden>
+                                <Check className="h-3 w-3" strokeWidth={3} />
+                              </span>
+                              <span>{benefit}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <Button
+                        className="mt-auto w-full shadow-[0_10px_40px_-10px_rgba(2,132,199,0.9)]"
+                        onClick={() => buyPlan(plan)}
+                        disabled={buyingPlanId === plan.id}
+                      >
+                        {buyingPlanId === plan.id ? "Starting..." : "Buy Plan"}
+                      </Button>
+                    </TiltCard>
+                  </div>
                 )
               })}
             </div>
@@ -339,57 +327,70 @@ export default function PricingPage() {
         </section>
 
         <section>
-          <div style={{ textAlign: "center", marginBottom: "1.25rem" }}>
-            <h2 style={{ fontSize: "1.75rem", fontWeight: 700, marginBottom: "0.35rem" }}>
-              Service Pricing
-            </h2>
-            <p style={{ color: "#6b7280", margin: 0 }}>
-              Transparent per-item rates for one-off service requests.
-            </p>
-          </div>
+          <SectionHeader
+            id="service-pricing-heading"
+            eyebrow="SERVICES / PRICING"
+            lines={["Service Pricing"]}
+            sub="Transparent per-item rates for one-off service requests."
+            align="center"
+            className="mb-10 [&_.sh-sub]:mx-auto"
+          />
 
-          <div style={{ display: "grid", gap: "1.25rem", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
-            {services.map((service) => {
-              const iconKind = detectServiceIcon(service.title, service.description || "")
-              return (
-              <div
-                key={service.id}
-                style={{
-                  padding: "1.15rem",
-                  border: "1px solid #e5e7eb",
-                  borderRadius: "0.75rem",
-                  background: "linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)",
-                }}
-              >
-                <div
-                  style={{
-                    width: "2.75rem",
-                    height: "2.75rem",
-                    borderRadius: "0.75rem",
-                    backgroundColor: "#dbeafe",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    marginBottom: "0.8rem",
-                  }}
+          {categories.length > 0 && (
+            <div role="tablist" aria-label="Service categories" className="mb-8 flex flex-wrap justify-center gap-2">
+              {["all", ...categories].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeCategory === cat}
+                  onClick={() => setActiveCategory(cat)}
+                  className={cn(
+                    "cursor-pointer rounded-full border px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300",
+                    activeCategory === cat
+                      ? "border-sky-300 bg-primary text-white"
+                      : "border-white/25 bg-white/10 text-white hover:bg-white/20"
+                  )}
                 >
-                  <ServiceIcon kind={iconKind} />
-                </div>
-                <h3 style={{ fontSize: "1.15rem", fontWeight: 600, marginTop: 0, marginBottom: "0.45rem", color: "#111827", lineHeight: 1.25 }}>
-                  {service.title}
-                </h3>
-                <p style={{ color: "#6b7280", marginBottom: "0.9rem", minHeight: "2.3rem" }}>
-                  {service.description || ""}
-                </p>
-                <div style={{ display: "flex", alignItems: "baseline", gap: "0.45rem" }}>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#1e40af" }}>
-                    {inrFormatter.format(Number(service.price))}
+                  {cat === "all" ? "All" : cat}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {visibleServices.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-sky-400/25 bg-[#0B1528]/90 px-6 py-14 text-center">
+              <h3 className="text-lg font-semibold text-white">No services in this category.</h3>
+            </div>
+          ) : (
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleServices.map((service) => {
+                const Icon = ICONS[detectServiceIcon(service.title, service.description || "")]
+                return (
+                  <div key={service.id} className="js-price-card">
+                    <TiltCard as="div" tilt={7} className="group flex h-full flex-col overflow-hidden p-6">
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute inset-y-0 -left-1/3 z-20 w-1/4 -skew-x-12 bg-gradient-to-r from-transparent via-white/20 to-transparent opacity-0 transition-[translate,opacity] duration-700 ease-out group-hover:translate-x-[550%] group-hover:opacity-100 motion-reduce:hidden"
+                      />
+                      <span className="relative flex h-[4.5rem] w-[4.5rem] items-center justify-center" aria-hidden>
+                        <span className="absolute inset-0 rounded-full border border-white/20 bg-[radial-gradient(circle_at_30%_22%,rgba(255,255,255,0.38),rgba(56,189,248,0.2)_45%,rgba(2,132,199,0.08)_75%)] shadow-[0_0_34px_-4px_rgba(56,189,248,0.7),inset_0_1px_0_rgba(255,255,255,0.4)] backdrop-blur-md" />
+                        <Icon className="relative h-8 w-8 text-sky-200 drop-shadow-[0_0_12px_rgba(125,211,252,0.95)]" strokeWidth={1.5} />
+                      </span>
+                      <h3 className="mt-5 text-xl font-semibold leading-tight tracking-tight text-white">{service.title}</h3>
+                      <p className="mt-1.5 min-h-9 flex-1 text-sm text-slate-400">{service.description || ""}</p>
+                      <div className="mt-5">
+                        <span className="inline-flex items-baseline gap-1.5 rounded-full border border-sky-300/30 bg-sky-400/10 px-4 py-1.5 text-lg font-semibold tabular-nums text-sky-200 shadow-[0_0_24px_-4px_rgba(56,189,248,0.7)]">
+                          {inrFormatter.format(Number(service.price))}
+                          {service.unit ? <span className="text-sm font-medium text-sky-200/70">{`${service.unit}`}</span> : null}
+                        </span>
+                      </div>
+                    </TiltCard>
                   </div>
-                  <div style={{ color: "#6b7280" }}>{service.unit ? `${service.unit}` : ""}</div>
-                </div>
-              </div>
-            )})}
-          </div>
+                )
+              })}
+            </div>
+          )}
         </section>
       </div>
     </main>

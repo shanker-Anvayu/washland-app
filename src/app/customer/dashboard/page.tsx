@@ -1,10 +1,15 @@
 "use client"
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { Package, ClipboardList, Star, Wallet, Plus, MapPin, ArrowRight } from 'lucide-react'
 import { useToast } from '@/components/ToastProvider'
 import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
-import Link from 'next/link'
+import OrderProgressStepper from '@/components/orders/OrderProgressStepper'
+import { Card, CardHeader, EmptyState, StatCard, buttonStyles } from '@/components/ui'
+import { LoadingBlock, OrderStatusBadge } from '@/components/customer/OrderParts'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
 
 interface DashboardStats {
   activeOrders: number
@@ -24,6 +29,8 @@ interface RecentOrder {
   itemsCount: number
 }
 
+const ACTIVE_STATUSES = ['PAYMENT_PENDING', 'PENDING', 'CONFIRMED', 'IN_PROGRESS', 'READY_FOR_PICKUP']
+
 export default function CustomerDashboardPage() {
   const router = useRouter()
   const toast = useToast()
@@ -37,21 +44,29 @@ export default function CustomerDashboardPage() {
   const [loading, setLoading] = useState(true)
   const [userEmail, setUserEmail] = useState('')
   const [userName, setUserName] = useState('')
+  const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const email = localStorage.getItem('userEmail') || ''
     const name = localStorage.getItem('userName') || 'Customer'
     setUserEmail(email)
     setUserName(name)
-    
+
     fetchDashboardData()
   }, [])
+
+  useGSAP(() => {
+    const mm = gsap.matchMedia()
+    mm.add(MOTION_OK, () => {
+      gsap.from('[data-reveal]', { y: 14, opacity: 0, duration: 0.45, stagger: 0.07, ease: 'power2.out' })
+    })
+    return () => mm.revert()
+  }, { scope: rootRef, dependencies: [loading] })
 
   const fetchDashboardData = async () => {
     try {
       const userId = localStorage.getItem('userId')
       const userRole = localStorage.getItem('userRole')
-      const userEmail = localStorage.getItem('userEmail')
 
       if (!userId || userRole !== 'CUSTOMER') {
         router.push('/auth/signin')
@@ -88,21 +103,8 @@ export default function CustomerDashboardPage() {
     }
   }
 
-  const getStatusColor = (status: string) => {
-    switch (status.toLowerCase()) {
-      case 'pending': return '#f59e0b'
-      case 'confirmed': return '#3b82f6'
-      case 'in_progress': return '#8b5cf6'
-      case 'ready_for_pickup': return '#10b981'
-      case 'delivered': return '#059669'
-      case 'completed': return '#6b7280'
-      case 'cancelled': return '#ef4444'
-      default: return '#6b7280'
-    }
-  }
-
   const getStatusLabel = (status: string) => {
-    return status.split('_').map(word => 
+    return status.split('_').map(word =>
       word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
     ).join(' ')
   }
@@ -110,351 +112,89 @@ export default function CustomerDashboardPage() {
   if (loading) {
     return (
       <CustomerDashboardLayout currentPage="dashboard" userEmail={userEmail} userName={userName}>
-        <div style={{ 
-          display: 'flex', 
-          justifyContent: 'center', 
-          alignItems: 'center', 
-          minHeight: '50vh' 
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ 
-              width: '40px', 
-              height: '40px', 
-              border: '4px solid #e5e7eb', 
-              borderTop: '4px solid #3b82f6',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              margin: '0 auto 1rem'
-            }} />
-            <p style={{ color: '#6b7280' }}>Loading dashboard...</p>
-          </div>
-        </div>
+        <LoadingBlock label="Loading dashboard..." />
       </CustomerDashboardLayout>
     )
   }
 
+  const activeRecent = recentOrders.find((o) => ACTIVE_STATUSES.includes(o.status))
+
   return (
     <CustomerDashboardLayout currentPage="dashboard" userEmail={userEmail} userName={userName}>
-      <div style={{ maxWidth: '1200px' }}>
-        {/* Header */}
-        <div style={{ marginBottom: '2rem' }}>
-          <h1 style={{ 
-            fontSize: '2rem', 
-            fontWeight: 'bold', 
-            color: '#111827',
-            marginBottom: '0.5rem'
-          }}>
-            Welcome back, {userName}! 👋
-          </h1>
-          <p style={{ color: '#6b7280', fontSize: '1.125rem' }}>
-            Here's what's happening with your laundry services
-          </p>
+      <div ref={rootRef} className="max-w-6xl space-y-6">
+        <div data-reveal>
+          <h1 className="text-2xl font-bold text-navy sm:text-3xl">Welcome back, {userName}!</h1>
+          <p className="mt-1 text-slate-500">Here&apos;s what&apos;s happening with your laundry services</p>
         </div>
 
-        {/* Quick Stats */}
-        <div style={{ 
-          display: 'grid', 
-          gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', 
-          gap: '1.5rem',
-          marginBottom: '2rem'
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '0.5rem' }}>
-                  Active Orders
-                </p>
-                <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#111827' }}>
-                  {stats.activeOrders}
-                </p>
-              </div>
-              <div style={{ fontSize: '2rem' }}>📦</div>
-            </div>
-          </div>
-
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '0.5rem' }}>
-                  Total Orders
-                </p>
-                <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#111827' }}>
-                  {stats.totalOrders}
-                </p>
-              </div>
-              <div style={{ fontSize: '2rem' }}>📋</div>
-            </div>
-          </div>
-
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '0.5rem' }}>
-                  Loyalty Points
-                </p>
-                <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#111827' }}>
-                  {stats.loyaltyPoints}
-                </p>
-              </div>
-              <div style={{ fontSize: '2rem' }}>⭐</div>
-            </div>
-          </div>
-
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '12px',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-            border: '1px solid #f3f4f6'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '0.5rem' }}>
-                  Wallet Balance
-                </p>
-                <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#111827' }}>
-                  ₹{stats.walletBalance}
-                </p>
-              </div>
-              <div style={{ fontSize: '2rem' }}>💳</div>
-            </div>
-          </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard label="Active Orders" value={stats.activeOrders} icon={<Package className="h-5 w-5" />} />
+          <StatCard label="Total Orders" value={stats.totalOrders} icon={<ClipboardList className="h-5 w-5" />} />
+          <StatCard label="Loyalty Points" value={stats.loyaltyPoints} icon={<Star className="h-5 w-5" />} />
+          <StatCard label="Wallet Balance" value={`₹${stats.walletBalance}`} icon={<Wallet className="h-5 w-5" />} />
         </div>
 
-        {/* Quick Actions */}
-        <div style={{
-          backgroundColor: 'white',
-          padding: '2rem',
-          borderRadius: '12px',
-          boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-          border: '1px solid #f3f4f6',
-          marginBottom: '2rem'
-        }}>
-          <h2 style={{ 
-            fontSize: '1.25rem', 
-            fontWeight: '600', 
-            color: '#111827',
-            marginBottom: '1rem'
-          }}>
-            Quick Actions
-          </h2>
-          <div style={{ 
-            display: 'grid', 
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', 
-            gap: '1rem' 
-          }}>
-            <Link 
-              href="/book-service"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                padding: '1rem',
-                backgroundColor: '#3b82f6',
-                color: 'white',
-                borderRadius: '8px',
-                textDecoration: 'none',
-                fontWeight: '500',
-                transition: 'transform 0.2s'
-              }}
-            >
-              <span style={{ fontSize: '1.25rem' }}>➕</span>
-              <span>Book New Service</span>
-            </Link>
+        {activeRecent && (
+          <Card data-reveal>
+            <CardHeader
+              title={`Order ${activeRecent.orderNumber}`}
+              description={`${activeRecent.itemsCount} items • ₹${activeRecent.totalAmount}`}
+              action={<OrderStatusBadge status={activeRecent.status} label={getStatusLabel(activeRecent.status)} />}
+            />
+            <OrderProgressStepper status={activeRecent.status} />
+          </Card>
+        )}
 
-            <Link 
-              href="/customer/orders"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                padding: '1rem',
-                backgroundColor: '#059669',
-                color: 'white',
-                borderRadius: '8px',
-                textDecoration: 'none',
-                fontWeight: '500'
-              }}
-            >
-              <span style={{ fontSize: '1.25rem' }}>📦</span>
-              <span>View My Orders</span>
+        <Card data-reveal>
+          <CardHeader title="Quick Actions" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Link href="/book-service" className={buttonStyles({ size: 'lg', className: 'justify-start' })}>
+              <Plus className="h-5 w-5" aria-hidden /> Book New Service
             </Link>
-
-            <Link 
-              href="/customer/addresses"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                padding: '1rem',
-                backgroundColor: '#8b5cf6',
-                color: 'white',
-                borderRadius: '8px',
-                textDecoration: 'none',
-                fontWeight: '500'
-              }}
-            >
-              <span style={{ fontSize: '1.25rem' }}>📍</span>
-              <span>Manage Addresses</span>
+            <Link href="/customer/orders" className={buttonStyles({ variant: 'secondary', size: 'lg', className: 'justify-start' })}>
+              <Package className="h-5 w-5" aria-hidden /> View My Orders
             </Link>
-
-            <Link 
-              href="/customer/loyalty"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                padding: '1rem',
-                backgroundColor: '#f59e0b',
-                color: 'white',
-                borderRadius: '8px',
-                textDecoration: 'none',
-                fontWeight: '500'
-              }}
-            >
-              <span style={{ fontSize: '1.25rem' }}>⭐</span>
-              <span>View Rewards</span>
+            <Link href="/customer/addresses" className={buttonStyles({ variant: 'secondary', size: 'lg', className: 'justify-start' })}>
+              <MapPin className="h-5 w-5" aria-hidden /> Manage Addresses
+            </Link>
+            <Link href="/customer/loyalty" className={buttonStyles({ variant: 'secondary', size: 'lg', className: 'justify-start' })}>
+              <Star className="h-5 w-5" aria-hidden /> View Rewards
             </Link>
           </div>
-        </div>
+        </Card>
 
-        {/* Recent Orders */}
-        <div style={{
-          backgroundColor: 'white',
-          borderRadius: '12px',
-          boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)',
-          border: '1px solid #f3f4f6'
-        }}>
-          <div style={{ 
-            padding: '1.5rem',
-            borderBottom: '1px solid #f3f4f6',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center'
-          }}>
-            <h2 style={{ 
-              fontSize: '1.25rem', 
-              fontWeight: '600', 
-              color: '#111827'
-            }}>
-              Recent Orders
-            </h2>
-            <Link 
-              href="/customer/orders"
-              style={{
-                color: '#3b82f6',
-                textDecoration: 'none',
-                fontSize: '0.875rem',
-                fontWeight: '500'
-              }}
-            >
-              View All →
+        <Card data-reveal padding="none">
+          <div className="flex items-center justify-between border-b border-border p-5">
+            <h2 className="text-lg font-semibold text-navy">Recent Orders</h2>
+            <Link href="/customer/orders" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:text-primary-hover">
+              View All <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </div>
 
           {recentOrders.length === 0 ? (
-            <div style={{ padding: '3rem', textAlign: 'center' }}>
-              <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📦</div>
-              <p style={{ color: '#6b7280', fontSize: '1.125rem', marginBottom: '1rem' }}>
-                No orders yet
-              </p>
-              <p style={{ color: '#9ca3af', marginBottom: '2rem' }}>
-                Book your first laundry service to get started
-              </p>
-              <Link 
-                href="/book-service"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.75rem 1.5rem',
-                  backgroundColor: '#3b82f6',
-                  color: 'white',
-                  borderRadius: '8px',
-                  textDecoration: 'none',
-                  fontWeight: '500'
-                }}
-              >
-                Book Service Now
-              </Link>
+            <div className="p-5">
+              <EmptyState
+                title="No orders yet"
+                description="Book your first laundry service to get started"
+                action={<Link href="/book-service" className={buttonStyles()}>Book Service Now</Link>}
+              />
             </div>
           ) : (
-            <div style={{ padding: '1.5rem' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {recentOrders.map((order) => (
-                  <div 
-                    key={order.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '1rem',
-                      backgroundColor: '#f9fafb',
-                      borderRadius: '8px',
-                      border: '1px solid #f3f4f6'
-                    }}
-                  >
-                    <div>
-                      <p style={{ 
-                        fontWeight: '600', 
-                        color: '#111827',
-                        marginBottom: '0.25rem'
-                      }}>
-                        {order.orderNumber}
-                      </p>
-                      <p style={{ 
-                        fontSize: '0.875rem', 
-                        color: '#6b7280',
-                        marginBottom: '0.25rem'
-                      }}>
-                        {order.itemsCount} items • ₹{order.totalAmount}
-                      </p>
-                      <p style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
-                        {new Date(order.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <div style={{
-                      backgroundColor: getStatusColor(order.status) + '15',
-                      color: getStatusColor(order.status),
-                      padding: '0.25rem 0.75rem',
-                      borderRadius: '9999px',
-                      fontSize: '0.75rem',
-                      fontWeight: '500'
-                    }}>
-                      {getStatusLabel(order.status)}
-                    </div>
+            <ul className="divide-y divide-border">
+              {recentOrders.map((order) => (
+                <li key={order.id} className="flex items-center justify-between gap-3 p-4 sm:px-5">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-navy">{order.orderNumber}</p>
+                    <p className="text-sm text-slate-500">{order.itemsCount} items • ₹{order.totalAmount}</p>
+                    <p className="text-xs text-slate-400">{new Date(order.createdAt).toLocaleDateString()}</p>
                   </div>
-                ))}
-              </div>
-            </div>
+                  <OrderStatusBadge status={order.status} label={getStatusLabel(order.status)} />
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
+        </Card>
       </div>
-      
-      <style jsx>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
     </CustomerDashboardLayout>
   )
 }

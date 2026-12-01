@@ -1,9 +1,10 @@
 "use client"
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
-import ScrollObserver from '@/components/ScrollObserver'
+import { ArrowRight, Clock, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react'
+import { gsap, useGSAP, MOTION_OK } from '@/lib/gsap'
+import { Badge, Button, buttonStyles, Card, EmptyState, Input, Select } from '@/components/ui'
 
 interface Store {
   id: string
@@ -22,6 +23,9 @@ interface Store {
   services: string[]
 }
 
+const textareaClass =
+  'block w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
+
 export default function ContactPage() {
   const [formData, setFormData] = useState({
     name: '',
@@ -32,6 +36,7 @@ export default function ContactPage() {
   })
   const [stores, setStores] = useState<Store[]>([])
   const [storesLoading, setStoresLoading] = useState(true)
+  const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let mounted = true
@@ -51,7 +56,7 @@ export default function ContactPage() {
           setStores(data)
         }
       } catch (error) {
-        console.error('Failed to fetch stores:', error)
+        console.warn('Failed to fetch stores:', error)
         if (!mounted) return
         // Keep empty array on error
       } finally {
@@ -68,6 +73,30 @@ export default function ContactPage() {
       clearTimeout(timeoutId)
     }
   }, [])
+
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from("[data-anim='head']", { y: 16, opacity: 0, duration: 0.6, ease: 'power2.out', stagger: 0.08 })
+        gsap.from("[data-anim='card']", { y: 24, opacity: 0, duration: 0.6, ease: 'power2.out', stagger: 0.1, delay: 0.15 })
+      })
+      return () => mm.revert()
+    },
+    { scope: containerRef }
+  )
+
+  useGSAP(
+    () => {
+      if (storesLoading || stores.length === 0) return
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from("[data-anim='store']", { y: 12, opacity: 0, duration: 0.5, ease: 'power2.out', stagger: 0.08 })
+      })
+      return () => mm.revert()
+    },
+    { scope: containerRef, dependencies: [storesLoading, stores.length] }
+  )
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target
@@ -87,332 +116,127 @@ export default function ContactPage() {
   }
 
   return (
-    <div className="min-h-screen">
-      <ScrollObserver />
-
+    <div ref={containerRef} className="min-h-screen bg-background">
       {/* Hero Section */}
-      <section style={{
-        background: 'linear-gradient(135deg, #1e40af 0%, #3b82f6 100%)',
-        color: 'white',
-        padding: '6rem 1rem 4rem',
-        textAlign: 'center'
-      }}>
-        <div style={{ maxWidth: '80rem', margin: '0 auto' }}>
-          <h1 style={{
-            fontSize: '3.5rem',
-            fontWeight: '800',
-            marginBottom: '1.5rem',
-            lineHeight: '1.1'
-          }}>
+      <section className="bg-gradient-to-br from-primary-hover to-primary px-4 pb-14 pt-10 text-center text-white sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl">
+          <h1 data-anim="head" className="text-4xl font-extrabold tracking-tight sm:text-5xl">
             Contact Us
           </h1>
-          <p style={{
-            fontSize: '1.375rem',
-            marginBottom: '2rem',
-            opacity: '0.9',
-            maxWidth: '42rem',
-            marginLeft: 'auto',
-            marginRight: 'auto'
-          }}>
-            Get in touch with us for any questions, support, or to learn more about our laundry services. We're here to help make your life easier.
+          <p data-anim="head" className="mx-auto mt-4 max-w-2xl text-lg text-white/90 sm:text-xl">
+            Get in touch with us for any questions, support, or to learn more about our laundry services. We&apos;re here to help make your life easier.
           </p>
         </div>
       </section>
 
       {/* Contact Information Cards */}
-      <section style={{ padding: '4rem 1rem', backgroundColor: '#f8fafc' }}>
-        <div style={{ maxWidth: '80rem', margin: '0 auto' }}>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-            gap: '2rem',
-            marginBottom: '4rem'
-          }}>
+      <section className="px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-12 grid gap-6 md:grid-cols-3">
             {/* Phone Contact */}
-            <div style={{
-              backgroundColor: 'white',
-              padding: '2rem',
-              borderRadius: '0.75rem',
-              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-              textAlign: 'center'
-            }}>
-              <div style={{
-                width: '4rem',
-                height: '4rem',
-                backgroundColor: '#1e40af',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 1.5rem',
-                color: 'white',
-                fontSize: '1.5rem'
-              }}>
-                📞
-              </div>
-              <h3 style={{
-                fontSize: '1.5rem',
-                fontWeight: '700',
-                marginBottom: '1rem',
-                color: '#1e40af'
-              }}>
-                Call Us
-              </h3>
-              <p style={{ color: '#64748b', marginBottom: '1rem' }}>
-                Speak directly with our customer service team
-              </p>
+            <Card data-anim="card" padding="lg" className="text-center">
+              <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white" aria-hidden>
+                <Phone className="h-6 w-6" />
+              </span>
+              <h3 className="text-xl font-bold text-navy">Call Us</h3>
+              <p className="mb-3 mt-2 text-sm text-slate-600">Speak directly with our customer service team</p>
               <a
                 href="tel:+919888477748"
-                style={{
-                  color: '#1e40af',
-                  fontWeight: '600',
-                  textDecoration: 'none',
-                  fontSize: '1.125rem'
-                }}
+                className="rounded text-lg font-semibold text-primary hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-primary"
               >
                 +91 98884 77748
               </a>
-            </div>
+            </Card>
 
             {/* WhatsApp Contact */}
-            <div style={{
-              backgroundColor: 'white',
-              padding: '2rem',
-              borderRadius: '0.75rem',
-              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-              textAlign: 'center'
-            }}>
-              <div style={{
-                width: '4rem',
-                height: '4rem',
-                backgroundColor: '#25d366',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 1.5rem',
-                color: 'white',
-                fontSize: '1.5rem'
-              }}>
-                💬
-              </div>
-              <h3 style={{
-                fontSize: '1.5rem',
-                fontWeight: '700',
-                marginBottom: '1rem',
-                color: '#1e40af'
-              }}>
-                WhatsApp
-              </h3>
-              <p style={{ color: '#64748b', marginBottom: '1rem' }}>
-                Quick responses and instant support
-              </p>
+            <Card data-anim="card" padding="lg" className="text-center">
+              <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-white" aria-hidden>
+                <MessageCircle className="h-6 w-6" />
+              </span>
+              <h3 className="text-xl font-bold text-navy">WhatsApp</h3>
+              <p className="mb-3 mt-2 text-sm text-slate-600">Quick responses and instant support</p>
               <a
                 href="https://api.whatsapp.com/send/?phone=919888477748&text&type=phone_number&app_absent=0"
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{
-                  backgroundColor: '#25d366',
-                  color: 'white',
-                  fontWeight: '600',
-                  padding: '0.75rem 1.5rem',
-                  borderRadius: '0.5rem',
-                  textDecoration: 'none',
-                  display: 'inline-block'
-                }}
+                className={buttonStyles({ variant: 'secondary' })}
               >
                 Message on WhatsApp
               </a>
-            </div>
+            </Card>
 
             {/* Email Contact */}
-            <div style={{
-              backgroundColor: 'white',
-              padding: '2rem',
-              borderRadius: '0.75rem',
-              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-              textAlign: 'center'
-            }}>
-              <div style={{
-                width: '4rem',
-                height: '4rem',
-                backgroundColor: '#ea4335',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 1.5rem',
-                color: 'white',
-                fontSize: '1.5rem'
-              }}>
-                ✉️
-              </div>
-              <h3 style={{
-                fontSize: '1.5rem',
-                fontWeight: '700',
-                marginBottom: '1rem',
-                color: '#1e40af'
-              }}>
-                Email Us
-              </h3>
-              <p style={{ color: '#64748b', marginBottom: '1rem' }}>
-                Send us detailed inquiries or feedback
-              </p>
+            <Card data-anim="card" padding="lg" className="text-center">
+              <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-navy text-white" aria-hidden>
+                <Mail className="h-6 w-6" />
+              </span>
+              <h3 className="text-xl font-bold text-navy">Email Us</h3>
+              <p className="mb-3 mt-2 text-sm text-slate-600">Send us detailed inquiries or feedback</p>
               <a
                 href="mailto:info@washlandlaundry.in"
-                style={{
-                  color: '#ea4335',
-                  fontWeight: '600',
-                  textDecoration: 'none',
-                  fontSize: '1.125rem'
-                }}
+                className="break-all rounded text-lg font-semibold text-primary hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-primary"
               >
                 info@washlandlaundry.in
               </a>
-            </div>
+            </Card>
           </div>
 
           {/* Contact Form and Store Locations */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))',
-            gap: '3rem'
-          }}>
+          <div className="grid gap-8 lg:grid-cols-2">
             {/* Contact Form */}
-            <div style={{
-              backgroundColor: 'white',
-              padding: '2rem',
-              borderRadius: '0.75rem',
-              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
-            }}>
-              <h2 style={{
-                fontSize: '2rem',
-                fontWeight: '700',
-                marginBottom: '1.5rem',
-                color: '#1e40af'
-              }}>
-                Send us a Message
-              </h2>
-              <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                  <div>
-                    <label htmlFor="name" style={{
-                      display: 'block',
-                      fontWeight: '600',
-                      marginBottom: '0.5rem',
-                      color: '#374151'
-                    }}>
-                      Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      id="name"
-                      name="name"
-                      required
-                      value={formData.name}
-                      onChange={handleInputChange}
-                      style={{
-                        width: '100%',
-                        padding: '0.75rem',
-                        border: '1px solid #d1d5db',
-                        borderRadius: '0.375rem',
-                        fontSize: '1rem'
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="email" style={{
-                      display: 'block',
-                      fontWeight: '600',
-                      marginBottom: '0.5rem',
-                      color: '#374151'
-                    }}>
-                      Email *
-                    </label>
-                    <input
-                      type="email"
-                      id="email"
-                      name="email"
-                      required
-                      value={formData.email}
-                      onChange={handleInputChange}
-                      style={{
-                        width: '100%',
-                        padding: '0.75rem',
-                        border: '1px solid #d1d5db',
-                        borderRadius: '0.375rem',
-                        fontSize: '1rem'
-                      }}
-                    />
-                  </div>
+            <Card data-anim="card" padding="lg">
+              <h2 className="mb-6 text-2xl font-bold text-navy">Send us a Message</h2>
+              <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    label="Full Name *"
+                    type="text"
+                    id="name"
+                    name="name"
+                    required
+                    value={formData.name}
+                    onChange={handleInputChange}
+                  />
+                  <Input
+                    label="Email *"
+                    type="email"
+                    id="email"
+                    name="email"
+                    required
+                    value={formData.email}
+                    onChange={handleInputChange}
+                  />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                  <div>
-                    <label htmlFor="phone" style={{
-                      display: 'block',
-                      fontWeight: '600',
-                      marginBottom: '0.5rem',
-                      color: '#374151'
-                    }}>
-                      Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      id="phone"
-                      name="phone"
-                      value={formData.phone}
-                      onChange={handleInputChange}
-                      style={{
-                        width: '100%',
-                        padding: '0.75rem',
-                        border: '1px solid #d1d5db',
-                        borderRadius: '0.375rem',
-                        fontSize: '1rem'
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="subject" style={{
-                      display: 'block',
-                      fontWeight: '600',
-                      marginBottom: '0.5rem',
-                      color: '#374151'
-                    }}>
-                      Subject *
-                    </label>
-                    <select
-                      id="subject"
-                      name="subject"
-                      required
-                      value={formData.subject}
-                      onChange={handleInputChange}
-                      style={{
-                        width: '100%',
-                        padding: '0.75rem',
-                        border: '1px solid #d1d5db',
-                        borderRadius: '0.375rem',
-                        fontSize: '1rem'
-                      }}
-                    >
-                      <option value="">Select a subject</option>
-                      <option value="General Inquiry">General Inquiry</option>
-                      <option value="Service Request">Service Request</option>
-                      <option value="Franchise Inquiry">Franchise Inquiry</option>
-                      <option value="Complaint">Complaint</option>
-                      <option value="Feedback">Feedback</option>
-                      <option value="Partnership">Partnership</option>
-                    </select>
-                  </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    label="Phone Number"
+                    type="tel"
+                    id="phone"
+                    name="phone"
+                    value={formData.phone}
+                    onChange={handleInputChange}
+                  />
+                  <Select
+                    label="Subject *"
+                    id="subject"
+                    name="subject"
+                    required
+                    value={formData.subject}
+                    onChange={handleInputChange}
+                  >
+                    <option value="">Select a subject</option>
+                    <option value="General Inquiry">General Inquiry</option>
+                    <option value="Service Request">Service Request</option>
+                    <option value="Franchise Inquiry">Franchise Inquiry</option>
+                    <option value="Complaint">Complaint</option>
+                    <option value="Feedback">Feedback</option>
+                    <option value="Partnership">Partnership</option>
+                  </Select>
                 </div>
 
                 <div>
-                  <label htmlFor="message" style={{
-                    display: 'block',
-                    fontWeight: '600',
-                    marginBottom: '0.5rem',
-                    color: '#374151'
-                  }}>
+                  <label htmlFor="message" className="mb-1.5 block text-sm font-medium text-navy">
                     Message *
                   </label>
                   <textarea
@@ -422,179 +246,89 @@ export default function ContactPage() {
                     rows={5}
                     value={formData.message}
                     onChange={handleInputChange}
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '0.375rem',
-                      fontSize: '1rem',
-                      resize: 'vertical'
-                    }}
+                    className={textareaClass}
                     placeholder="Please describe your inquiry in detail..."
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  style={{
-                    backgroundColor: '#1e40af',
-                    color: 'white',
-                    fontWeight: '600',
-                    padding: '0.75rem 2rem',
-                    border: 'none',
-                    borderRadius: '0.5rem',
-                    fontSize: '1rem',
-                    cursor: 'pointer',
-                    transition: 'background-color 0.2s'
-                  }}
-                  onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#1d4ed8'}
-                  onMouseOut={(e) => e.currentTarget.style.backgroundColor = '#1e40af'}
-                >
+                <Button type="submit" size="lg" leftIcon={<Send className="h-4 w-4" />} className="self-start">
                   Send Message
-                </button>
+                </Button>
               </form>
-            </div>
+            </Card>
 
             {/* Store Locations */}
-            <div style={{
-              backgroundColor: 'white',
-              padding: '2rem',
-              borderRadius: '0.75rem',
-              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
-            }}>
-              <h2 style={{
-                fontSize: '2rem',
-                fontWeight: '700',
-                marginBottom: '1.5rem',
-                color: '#1e40af'
-              }}>
-                Our Locations
-              </h2>
+            <Card data-anim="card" padding="lg">
+              <h2 className="mb-6 text-2xl font-bold text-navy">Our Locations</h2>
 
               {storesLoading ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                <div className="py-8 text-center text-slate-500" role="status" aria-live="polite">
                   Loading store locations...
                 </div>
               ) : stores.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
-                  No stores available at the moment.
-                </div>
+                <EmptyState
+                  icon={<MapPin className="h-6 w-6" />}
+                  title="No stores available at the moment."
+                />
               ) : (
                 <>
-                  {stores.map((store, index) => (
-                    <div key={store.id} style={{ marginBottom: index < stores.length - 1 ? '2rem' : '0' }}>
-                      <h3 style={{
-                        fontSize: '1.25rem',
-                        fontWeight: '600',
-                        marginBottom: '0.5rem',
-                        color: '#374151'
-                      }}>
-                        {store.name}
-                      </h3>
-                      <p style={{ color: '#64748b', marginBottom: '0.5rem' }}>
-                        {store.address}<br />
-                        {store.city}, {store.state} {store.pincode}
-                      </p>
-                      <p style={{ color: '#64748b', fontSize: '0.875rem' }}>
-                        <strong>Phone:</strong> {store.phone}<br />
-                        <strong>Email:</strong> {store.email}
-                      </p>
-                    </div>
-                  ))}
+                  <div className="divide-y divide-border">
+                    {stores.map((store) => (
+                      <div key={store.id} data-anim="store" className="py-4 first:pt-0 last:pb-0">
+                        <h3 className="text-lg font-semibold text-navy">{store.name}</h3>
+                        <p className="mt-1 flex items-start gap-2 text-sm text-slate-600">
+                          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                          <span>
+                            {store.address}
+                            <br />
+                            {store.city}, {store.state} {store.pincode}
+                          </span>
+                        </p>
+                        <p className="mt-2 text-sm text-slate-600">
+                          <strong className="font-semibold text-navy">Phone:</strong> {store.phone}
+                          <br />
+                          <strong className="font-semibold text-navy">Email:</strong>{' '}
+                          <span className="break-all">{store.email}</span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
 
                   <Link
                     href="/locations"
-                    style={{
-                      color: '#1e40af',
-                      fontWeight: '600',
-                      textDecoration: 'none',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.5rem',
-                      marginTop: '1.5rem'
-                    }}
+                    className="mt-6 inline-flex items-center gap-2 rounded font-semibold text-primary hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-primary"
                   >
-                    View All Locations →
+                    View All Locations <ArrowRight className="h-4 w-4" aria-hidden />
                   </Link>
                 </>
               )}
-            </div>
+            </Card>
           </div>
         </div>
       </section>
 
       {/* Business Hours */}
-      <section style={{ padding: '4rem 1rem', backgroundColor: 'white' }}>
-        <div style={{ maxWidth: '80rem', margin: '0 auto', textAlign: 'center' }}>
-          <h2 style={{
-            fontSize: '2.5rem',
-            fontWeight: '700',
-            marginBottom: '2rem',
-            color: '#1e40af'
-          }}>
+      <section className="bg-surface px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="mx-auto max-w-7xl text-center">
+          <h2 className="mb-8 flex items-center justify-center gap-3 text-3xl font-bold text-navy">
+            <Clock className="h-7 w-7 text-primary" aria-hidden />
             Business Hours
           </h2>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
-            gap: '2rem',
-            maxWidth: '60rem',
-            margin: '0 auto'
-          }}>
-            <div style={{
-              backgroundColor: '#f8fafc',
-              padding: '2rem',
-              borderRadius: '0.75rem'
-            }}>
-              <h3 style={{
-                fontSize: '1.25rem',
-                fontWeight: '600',
-                marginBottom: '1rem',
-                color: '#374151'
-              }}>
-                Weekdays
-              </h3>
-              <p style={{ fontSize: '1.125rem', color: '#64748b' }}>
-                Monday - Friday<br />
-                7:00 AM - 8:00 PM
-              </p>
-            </div>
-            <div style={{
-              backgroundColor: '#f8fafc',
-              padding: '2rem',
-              borderRadius: '0.75rem'
-            }}>
-              <h3 style={{
-                fontSize: '1.25rem',
-                fontWeight: '600',
-                marginBottom: '1rem',
-                color: '#374151'
-              }}>
-                Saturday
-              </h3>
-              <p style={{ fontSize: '1.125rem', color: '#64748b' }}>
-                Saturday<br />
-                8:00 AM - 6:00 PM
-              </p>
-            </div>
-            <div style={{
-              backgroundColor: '#f8fafc',
-              padding: '2rem',
-              borderRadius: '0.75rem'
-            }}>
-              <h3 style={{
-                fontSize: '1.25rem',
-                fontWeight: '600',
-                marginBottom: '1rem',
-                color: '#374151'
-              }}>
-                Sunday
-              </h3>
-              <p style={{ fontSize: '1.125rem', color: '#64748b' }}>
-                Sunday<br />
-                9:00 AM - 5:00 PM
-              </p>
-            </div>
+          <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-3">
+            {[
+              { title: 'Weekdays', day: 'Monday - Friday', time: '7:00 AM - 8:00 PM' },
+              { title: 'Saturday', day: 'Saturday', time: '8:00 AM - 6:00 PM' },
+              { title: 'Sunday', day: 'Sunday', time: '9:00 AM - 5:00 PM' },
+            ].map((h) => (
+              <div key={h.title} className="rounded-xl bg-background p-6">
+                <Badge tone="primary" className="mb-3">{h.title}</Badge>
+                <p className="text-lg text-slate-600">
+                  {h.day}
+                  <br />
+                  {h.time}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       </section>

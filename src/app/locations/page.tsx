@@ -1,7 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { AlertTriangle, Clock, Loader2, Mail, MapPin, Phone, Store as StoreIcon } from "lucide-react"
+import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
+import { Badge, Button, buttonStyles, Card, EmptyState } from "@/components/ui"
 
 interface Store {
   id: string
@@ -24,6 +27,7 @@ export default function LocationsPage() {
   const [stores, setStores] = useState<Store[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const fetchStores = async () => {
@@ -45,126 +49,92 @@ export default function LocationsPage() {
     fetchStores()
   }, [])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen" style={{ backgroundColor: "#f9fafb", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ width: "3rem", height: "3rem", border: "4px solid #e5e7eb", borderTop: "4px solid #1e40af", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 1rem" }}></div>
-          <p style={{ color: "#6b7280" }}>Loading store locations...</p>
-        </div>
-        <style jsx>{`
-          @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-          }
-        `}</style>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen" style={{ backgroundColor: "#f9fafb", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ textAlign: "center", maxWidth: "32rem", padding: "2rem" }}>
-          <div style={{ fontSize: "3rem", marginBottom: "1rem" }}>⚠️</div>
-          <h2 style={{ fontSize: "1.5rem", fontWeight: "600", color: "#111827", marginBottom: "0.5rem" }}>
-            Unable to Load Locations
-          </h2>
-          <p style={{ color: "#6b7280", marginBottom: "1.5rem" }}>
-            {error}
-          </p>
-          <button
-            onClick={() => window.location.reload()}
-            style={{
-              backgroundColor: "#1e40af",
-              color: "white",
-              border: "none",
-              padding: "0.75rem 1.5rem",
-              borderRadius: "0.5rem",
-              fontSize: "1rem",
-              fontWeight: "500",
-              cursor: "pointer"
-            }}
-          >
-            Try Again
-          </button>
-        </div>
-      </div>
-    )
-  }
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(MOTION_OK, () => {
+        gsap.from("[data-anim='head']", { y: 16, opacity: 0, duration: 0.6, ease: "power2.out", stagger: 0.08 })
+        if (!loading) {
+          gsap.from("[data-anim='card']", { y: 24, opacity: 0, duration: 0.6, ease: "power2.out", stagger: 0.1, delay: 0.1 })
+        }
+      })
+      return () => mm.revert()
+    },
+    { scope: containerRef, dependencies: [loading, error, stores.length] }
+  )
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: "#f9fafb" }}>
-      {/* Header is provided globally via src/components/Header and included in layout.tsx */}
-
-      <div style={{ maxWidth: "80rem", margin: "0 auto", padding: "2rem 1rem" }}>
-        <div style={{ textAlign: "center", marginBottom: "3rem" }}>
-          <h1 style={{ fontSize: "2.25rem", fontWeight: "700", color: "#111827", marginBottom: "1rem" }}>
+    <div ref={containerRef} className="min-h-screen bg-background">
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+        <div className="mx-auto mb-10 max-w-2xl text-center">
+          <h1 data-anim="head" className="text-3xl font-bold tracking-tight text-navy sm:text-4xl">
             Our Locations
           </h1>
-          <p style={{ fontSize: "1.125rem", color: "#6b7280", maxWidth: "36rem", margin: "0 auto" }}>
+          <p data-anim="head" className="mt-3 text-base text-slate-600 sm:text-lg">
             Find a Washland location near you. We offer pickup and delivery services for your convenience.
           </p>
         </div>
 
-        {stores.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "3rem" }}>
-            <div style={{ fontSize: "3rem", marginBottom: "1rem" }}>🏪</div>
-            <h2 style={{ fontSize: "1.5rem", fontWeight: "600", color: "#111827", marginBottom: "0.5rem" }}>
-              No Stores Available
-            </h2>
-            <p style={{ color: "#6b7280" }}>
-              We're currently setting up our store locations. Please check back soon!
-            </p>
+        {loading ? (
+          <div className="flex min-h-64 flex-col items-center justify-center text-center" role="status" aria-live="polite">
+            <Loader2 className="mb-3 h-10 w-10 animate-spin text-primary" aria-hidden />
+            <p className="text-slate-500">Loading store locations...</p>
           </div>
+        ) : error ? (
+          <EmptyState
+            className="mx-auto max-w-lg"
+            icon={<AlertTriangle className="h-6 w-6 text-danger" />}
+            title="Unable to Load Locations"
+            description={error}
+            action={<Button onClick={() => window.location.reload()}>Try Again</Button>}
+          />
+        ) : stores.length === 0 ? (
+          <EmptyState
+            icon={<StoreIcon className="h-6 w-6" />}
+            title="No Stores Available"
+            description="We're currently setting up our store locations. Please check back soon!"
+          />
         ) : (
-          <div style={{ display: "grid", gap: "2rem", gridTemplateColumns: "repeat(auto-fit, minmax(350px, 1fr))", marginBottom: "3rem" }}>
+          <div className="mb-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {stores.map((store) => (
-              <div key={store.id} className="card">
-                <div style={{ marginBottom: "1rem" }}>
-                  <h3 style={{ fontSize: "1.5rem", fontWeight: "600", color: "#1e40af", marginBottom: "0.5rem" }}>
-                    {store.name}
-                  </h3>
-                  <div style={{ display: "flex", alignItems: "start", gap: "0.5rem", marginBottom: "0.5rem" }}>
-                    <svg style={{ width: "1.25rem", height: "1.25rem", color: "#6b7280", marginTop: "0.125rem", flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                    <div>
-                      <p style={{ margin: 0, fontSize: "0.875rem", color: "#6b7280" }}>
-                        {store.address}
-                      </p>
-                      <p style={{ margin: 0, fontSize: "0.875rem", color: "#6b7280" }}>
-                        {store.city}, {store.state} {store.pincode}
-                      </p>
-                    </div>
+              <Card key={store.id} data-anim="card" padding="lg" className="flex flex-col">
+                <h3 className="text-xl font-semibold text-primary">{store.name}</h3>
+                <div className="mt-2 flex items-start gap-2 text-sm text-slate-600">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                  <div>
+                    <p>{store.address}</p>
+                    <p>
+                      {store.city}, {store.state} {store.pincode}
+                    </p>
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gap: "1rem" }}>
+                <div className="mt-5 grid gap-5">
                   <div>
-                    <h4 style={{ fontSize: "1rem", fontWeight: "500", color: "#111827", marginBottom: "0.5rem" }}>
-                      Contact Information
-                    </h4>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.25rem" }}>
-                      <svg style={{ width: "1rem", height: "1rem", color: "#6b7280" }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-                      </svg>
-                      <span style={{ fontSize: "0.875rem", color: "#6b7280" }}>{store.phone}</span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <svg style={{ width: "1rem", height: "1rem", color: "#6b7280" }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                      </svg>
-                      <span style={{ fontSize: "0.875rem", color: "#6b7280" }}>{store.email}</span>
+                    <h4 className="mb-2 text-sm font-semibold text-navy">Contact Information</h4>
+                    <div className="space-y-1 text-sm text-slate-600">
+                      <div className="flex items-center gap-2">
+                        <Phone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                        <a
+                          href={`tel:${store.phone}`}
+                          className="rounded hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                        >
+                          {store.phone}
+                        </a>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Mail className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                        <span className="break-all">{store.email}</span>
+                      </div>
                     </div>
                   </div>
 
                   <div>
-                    <h4 style={{ fontSize: "1rem", fontWeight: "500", color: "#111827", marginBottom: "0.5rem" }}>
+                    <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy">
+                      <Clock className="h-4 w-4 text-slate-400" aria-hidden />
                       Hours of Operation
                     </h4>
-                    <div style={{ fontSize: "0.875rem", color: "#6b7280", lineHeight: "1.5" }}>
+                    <div className="space-y-0.5 text-sm text-slate-600">
                       <div>Monday - Friday: {store.hours.weekday}</div>
                       <div>Saturday: {store.hours.saturday}</div>
                       <div>Sunday: {store.hours.sunday}</div>
@@ -172,124 +142,72 @@ export default function LocationsPage() {
                   </div>
 
                   <div>
-                    <h4 style={{ fontSize: "1rem", fontWeight: "500", color: "#111827", marginBottom: "0.5rem" }}>
-                      Services Available
-                    </h4>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                    <h4 className="mb-2 text-sm font-semibold text-navy">Services Available</h4>
+                    <div className="flex flex-wrap gap-2">
                       {store.services.map((service, index) => (
-                        <span
-                          key={index}
-                          style={{
-                            backgroundColor: "#eff6ff",
-                            color: "#1e40af",
-                            fontSize: "0.75rem",
-                            fontWeight: "500",
-                            padding: "0.25rem 0.5rem",
-                            borderRadius: "0.25rem"
-                          }}
-                        >
+                        <Badge key={index} tone="primary">
                           {service}
-                        </span>
+                        </Badge>
                       ))}
                     </div>
                   </div>
-
-                  <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
-                    <Link
-                      href="/book-service"
-                      className="btn-primary"
-                      style={{
-                        textDecoration: "none",
-                        fontSize: "0.875rem",
-                        padding: "0.5rem 1rem",
-                        flex: 1,
-                        textAlign: "center"
-                      }}
-                    >
-                      Book Service
-                    </Link>
-                    <button
-                      onClick={() => window.open(`tel:${store.phone}`, '_self')}
-                      style={{
-                        backgroundColor: "transparent",
-                        color: "#1e40af",
-                        border: "1px solid #1e40af",
-                        fontWeight: "500",
-                        padding: "0.5rem 1rem",
-                        borderRadius: "0.5rem",
-                        cursor: "pointer",
-                        fontSize: "0.875rem",
-                        flex: 1
-                      }}
-                    >
-                      Call
-                    </button>
-                  </div>
                 </div>
-              </div>
+
+                <div className="mt-6 flex gap-2 pt-1 sm:mt-auto sm:pt-6">
+                  <Link href="/book-service" className={buttonStyles({ size: "sm", className: "flex-1" })}>
+                    Book Service
+                  </Link>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => window.open(`tel:${store.phone}`, '_self')}
+                  >
+                    Call
+                  </Button>
+                </div>
+              </Card>
             ))}
           </div>
         )}
 
-        {/* Service Area Info */}
-        <div className="card" style={{ textAlign: "center", marginBottom: "2rem" }}>
-          <h2 style={{ fontSize: "1.5rem", fontWeight: "600", color: "#111827", marginBottom: "1rem" }}>
-            Pickup & Delivery Service Area
-          </h2>
-          <p style={{ color: "#6b7280", marginBottom: "1.5rem", fontSize: "1rem" }}>
-            We offer convenient pickup and delivery services within a 12 km radius of each location.
-            Same-day and next-day service available for most items.
-          </p>
-          <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", maxWidth: "48rem", margin: "0 auto" }}>
-            <div style={{ padding: "1rem", backgroundColor: "#f0f9ff", borderRadius: "0.5rem" }}>
-              <h3 style={{ fontSize: "1.125rem", fontWeight: "500", color: "#1e40af", marginBottom: "0.5rem" }}>Same Day</h3>
-              <p style={{ fontSize: "0.875rem", color: "#6b7280", margin: 0 }}>Drop off by 10 AM, ready by 6 PM</p>
-            </div>
-            <div style={{ padding: "1rem", backgroundColor: "#f0f9ff", borderRadius: "0.5rem" }}>
-              <h3 style={{ fontSize: "1.125rem", fontWeight: "500", color: "#1e40af", marginBottom: "0.5rem" }}>Next Day</h3>
-              <p style={{ fontSize: "0.875rem", color: "#6b7280", margin: 0 }}>Drop off by 6 PM, ready next day</p>
-            </div>
-            <div style={{ padding: "1rem", backgroundColor: "#f0f9ff", borderRadius: "0.5rem" }}>
-              <h3 style={{ fontSize: "1.125rem", fontWeight: "500", color: "#1e40af", marginBottom: "0.5rem" }}>Express</h3>
-              <p style={{ fontSize: "0.875rem", color: "#6b7280", margin: 0 }}>3-hour service available</p>
-            </div>
-          </div>
-        </div>
+        {!loading && !error && (
+          <>
+            {/* Service Area Info */}
+            <Card data-anim="card" padding="lg" className="mb-10 text-center">
+              <h2 className="text-2xl font-semibold text-navy">Pickup &amp; Delivery Service Area</h2>
+              <p className="mx-auto mt-3 max-w-2xl text-slate-600">
+                We offer convenient pickup and delivery services within a 12 km radius of each location.
+                Same-day and next-day service available for most items.
+              </p>
+              <div className="mx-auto mt-6 grid max-w-3xl gap-4 sm:grid-cols-3">
+                {[
+                  { title: "Same Day", text: "Drop off by 10 AM, ready by 6 PM" },
+                  { title: "Next Day", text: "Drop off by 6 PM, ready next day" },
+                  { title: "Express", text: "3-hour service available" },
+                ].map((item) => (
+                  <div key={item.title} className="rounded-lg bg-sky-50 p-4">
+                    <h3 className="text-lg font-medium text-primary">{item.title}</h3>
+                    <p className="mt-1 text-sm text-slate-600">{item.text}</p>
+                  </div>
+                ))}
+              </div>
+            </Card>
 
-        {/* Call to Action */}
-        <div style={{ textAlign: "center" }}>
-          <h2 style={{ fontSize: "1.5rem", fontWeight: "600", color: "#111827", marginBottom: "1rem" }}>
-            Ready to Get Started?
-          </h2>
-          <div style={{ display: "flex", gap: "1rem", justifyContent: "center", flexWrap: "wrap" }}>
-            <Link
-              href="/book-service"
-              className="btn-primary"
-              style={{
-                textDecoration: "none",
-                fontSize: "1rem",
-                padding: "0.75rem 1.5rem"
-              }}
-            >
-              Book Service Now
-            </Link>
-            <Link
-              href="/auth/signup"
-              style={{
-                backgroundColor: "transparent",
-                color: "#1e40af",
-                border: "1px solid #1e40af",
-                fontWeight: "500",
-                padding: "0.75rem 1.5rem",
-                borderRadius: "0.5rem",
-                textDecoration: "none",
-                fontSize: "1rem"
-              }}
-            >
-              Create Account
-            </Link>
-          </div>
-        </div>
+            {/* Call to Action */}
+            <div data-anim="card" className="text-center">
+              <h2 className="mb-4 text-2xl font-semibold text-navy">Ready to Get Started?</h2>
+              <div className="flex flex-wrap justify-center gap-3">
+                <Link href="/book-service" className={buttonStyles({ size: "lg" })}>
+                  Book Service Now
+                </Link>
+                <Link href="/auth/signup" className={buttonStyles({ variant: "secondary", size: "lg" })}>
+                  Create Account
+                </Link>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
