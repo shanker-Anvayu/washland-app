@@ -7,33 +7,24 @@ import { api } from '@/lib/api-client'
 import Link from 'next/link'
 
 interface Store {
-  id: number
+  id: string
   name: string
-  address: string
-  city: string
-  state: string
-  pincode: string
-  phone: string
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  zipCode?: string | null
+  phone?: string | null
   isActive: boolean
   createdAt: string
-  franchise: {
-    id: number
-    name: string
-  }
   admin?: {
-    id: number
+    id: string
     firstName: string
     lastName: string
     email: string
-  }
-  _count: {
-    orders: number
-  }
-}
-
-interface Franchise {
-  id: number
-  name: string
+  } | null
+  _count?: {
+    orders?: number
+  } | null
 }
 
 export default function StoresPage() {
@@ -42,9 +33,7 @@ export default function StoresPage() {
   const [userRole, setUserRole] = useState<string>('')
   const [userEmail, setUserEmail] = useState<string>('')
   const [stores, setStores] = useState<Store[]>([])
-  const [franchises, setFranchises] = useState<Franchise[]>([])
   const [loading, setLoading] = useState(true)
-  const [selectedFranchise, setSelectedFranchise] = useState<string>('all')
 
   useEffect(() => {
     const r = localStorage.getItem('userRole')
@@ -60,9 +49,8 @@ export default function StoresPage() {
   useEffect(() => {
     if (ready) {
       fetchStores()
-      fetchFranchises()
     }
-  }, [ready, selectedFranchise])
+  }, [ready])
 
   function handleSignOut() {
     localStorage.removeItem('userRole')
@@ -76,7 +64,7 @@ export default function StoresPage() {
       const response = await api.get('/api/admin/stores')
       if (response.ok) {
         const data = await response.json()
-        setStores(data)
+        setStores(Array.isArray(data) ? data : [])
       }
     } catch (error) {
       console.error('Failed to fetch stores:', error)
@@ -85,13 +73,11 @@ export default function StoresPage() {
     }
   }
 
-  const fetchFranchises = async () => {}
-
   if (!ready) return null
 
   const totalStores = stores.length
   const activeStores = stores.filter(s => s.isActive).length
-  const totalOrders = stores.reduce((sum, s) => sum + s._count.orders, 0)
+  const totalOrders = stores.reduce((sum, s) => sum + (s._count?.orders ?? 0), 0)
 
   return (
     <DashboardLayout
@@ -114,7 +100,7 @@ export default function StoresPage() {
                 Store Management
               </h1>
               <p style={{ color: '#6b7280', fontSize: '1rem' }}>
-                Manage stores across all franchise locations
+                Manage your Washland store details and managers
               </p>
             </div>
             
@@ -135,31 +121,6 @@ export default function StoresPage() {
               <PlusIcon />
               Add New Store
             </Link>
-          </div>
-
-          {/* Filter */}
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '1.5rem' }}>
-            <label style={{ fontSize: '0.875rem', fontWeight: '500', color: '#374151' }}>
-              Filter by Franchise:
-            </label>
-            <select
-              value={selectedFranchise}
-              onChange={(e) => setSelectedFranchise(e.target.value)}
-              style={{
-                padding: '0.5rem 1rem',
-                border: '1px solid #d1d5db',
-                borderRadius: '6px',
-                fontSize: '0.875rem',
-                backgroundColor: 'white'
-              }}
-            >
-              <option value="all">All Franchises</option>
-              {franchises.map(franchise => (
-                <option key={franchise.id} value={franchise.id.toString()}>
-                  {franchise.name}
-                </option>
-              ))}
-            </select>
           </div>
 
           {/* Stats Cards */}
@@ -215,7 +176,6 @@ export default function StoresPage() {
                 <thead style={{ backgroundColor: '#f9fafb' }}>
                   <tr>
                     <th style={tableHeaderStyle}>Store Name</th>
-                    <th style={tableHeaderStyle}>Franchise</th>
                     <th style={tableHeaderStyle}>Location</th>
                     <th style={tableHeaderStyle}>Manager</th>
                     <th style={tableHeaderStyle}>Orders</th>
@@ -230,19 +190,16 @@ export default function StoresPage() {
                         <div>
                           <div style={{ fontWeight: '500', color: '#111827' }}>{store.name}</div>
                           <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>
-                            {store.phone}
+                            {store.phone || ''}
                           </div>
                         </div>
                       </td>
                       <td style={tableCellStyle}>
-                        <div style={{ color: '#374151' }}>{store.franchise.name}</div>
-                      </td>
-                      <td style={tableCellStyle}>
                         <div style={{ color: '#374151' }}>
-                          {store.city}, {store.state}
+                          {[store.city, store.state].filter(Boolean).join(', ') || '—'}
                         </div>
                         <div style={{ fontSize: '0.875rem', color: '#6b7280' }}>
-                          {store.pincode}
+                          {store.zipCode || ''}
                         </div>
                       </td>
                       <td style={tableCellStyle}>
@@ -261,7 +218,7 @@ export default function StoresPage() {
                       </td>
                       <td style={tableCellStyle}>
                         <span style={{ fontWeight: '500', color: '#111827' }}>
-                          {store._count.orders}
+                          {store._count?.orders ?? 0}
                         </span>
                       </td>
                       <td style={tableCellStyle}>
@@ -289,18 +246,6 @@ export default function StoresPage() {
                             }}
                           >
                             Edit
-                          </Link>
-                          <span style={{ color: '#d1d5db' }}>|</span>
-                          <Link
-                            href={`/washland/stores/${store.id}/orders`}
-                            style={{
-                              color: '#6b7280',
-                              textDecoration: 'none',
-                              fontSize: '0.875rem',
-                              fontWeight: '500'
-                            }}
-                          >
-                            Orders
                           </Link>
                         </div>
                       </td>

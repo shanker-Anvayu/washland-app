@@ -13,10 +13,6 @@ interface Store {
   state: string
   zipCode: string
   phone?: string
-  franchise: {
-    id: string
-    name: string
-  }
   admin?: {
     id: string
     firstName: string
@@ -27,9 +23,9 @@ interface Store {
   isActive: boolean
   createdAt: string
   updatedAt: string
-  _count: {
-    orders: number
-  }
+  _count?: {
+    orders?: number
+  } | null
 }
 
 export default function StoreViewEditPage() {
@@ -277,15 +273,9 @@ export default function StoreViewEditPage() {
           }}>
             <StatCard
               title="Total Orders"
-              value={store._count.orders.toString()}
+              value={String(store._count?.orders ?? 0)}
               subtitle="Orders processed"
               color="#10b981"
-            />
-            <StatCard
-              title="Franchise"
-              value={store.franchise.name}
-              subtitle="Parent franchise"
-              color="#3b82f6"
             />
             <StatCard
               title="Status"
@@ -824,15 +814,6 @@ export default function StoreViewEditPage() {
                   </label>
                   <p style={{ fontSize: '1rem', color: '#111827', marginTop: '0.25rem' }}>
                     {store.phone || 'N/A'}
-                  </p>
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.875rem', fontWeight: '500', color: '#374151' }}>
-                    Franchise
-                  </label>
-                  <p style={{ fontSize: '1rem', color: '#111827', marginTop: '0.25rem' }}>
-                    {store.franchise.name}
                   </p>
                 </div>
 
