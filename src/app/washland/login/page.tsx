@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { signIn } from 'next-auth/react'
 import Image from 'next/image'
+import { loginToStore } from '@/lib/admin-session'
 
 export default function WashlandLogin() {
   const router = useRouter()
@@ -18,19 +18,16 @@ export default function WashlandLogin() {
     setError('')
 
     try {
-      const result = await signIn('credentials', {
-        email,
-        password,
-        redirect: false
-      })
+      // Verifies store access, creates the session and auto-selects the (single) Washland store.
+      const result = await loginToStore(email, password)
 
-      if (result?.error) {
-        setError('Invalid credentials')
+      if (!result.ok) {
+        setError(result.error)
         setIsLoading(false)
-      } else if (result?.ok) {
-        // Authentication successful, redirect to dashboard
-        router.push('/washland/dashboard')
+        return
       }
+      // Super admins get the Washland portal; store staff land on their store dashboard.
+      router.push(result.role === 'SUPER_ADMIN' ? '/washland/dashboard' : '/admin/dashboard')
     } catch (err) {
       setError('An error occurred during login')
       setIsLoading(false)
@@ -42,7 +39,7 @@ export default function WashlandLogin() {
       <div className="card" style={{ maxWidth: 520, width: '100%', padding: '1.25rem', borderRadius: 12, boxShadow: '0 6px 18px rgba(15,23,42,0.06)' }}>
         <div style={{ textAlign: 'center', marginBottom: 14 }}>
           <Image src="/logo.png" alt="Washland" width={140} height={56} style={{ objectFit: 'contain' }} />
-          <p style={{ color: '#6b7280', marginTop: 8 }}>Washland team — sign in to manage franchises and stores</p>
+          <p style={{ color: '#6b7280', marginTop: 8 }}>Washland team — sign in to manage your store</p>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>

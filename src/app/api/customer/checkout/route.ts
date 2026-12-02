@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { computeOrderItems, computeOrderTotals, normalizeCurrencyCode } from "@/lib/order-totals"
 import { isCouponError, normalizeCouponCode, recordCouponRedemptionInTx, redeemCouponInTx } from "@/lib/coupons"
 import { expireUnpaidOrders } from "@/lib/order-expiry"
+import { getPaymentMode } from "@/lib/payments/gateway"
 
 function generateOrderNumber() {
   return `WL-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
@@ -23,6 +24,21 @@ export async function POST(request: NextRequest) {
     const addressId = typeof body?.addressId === "string" ? body.addressId.trim() : ""
     // Optional coupon. Only the CODE is read; any discount/total sent by the browser is ignored.
     const couponCode = normalizeCouponCode(body?.couponCode)
+
+    // Payment method. Pay on delivery always works; ONLINE silently falls back to it when the gateway
+    // isn't configured, so a customer is never blocked with "Online payments are not configured".
+    const requestedMethod = body?.paymentMethod === "COD" || body?.paymentMethod === "ONLINE" ? body.paymentMethod : null
+    const onlineAvailable = getPaymentMode() !== "disabled"
+    const payOnDelivery = requestedMethod === "COD" || !onlineAvailable
+
+    // Optional scheduling + notes captured on the booking form.
+    const pickupDateRaw = typeof body?.pickupDate === "string" ? new Date(body.pickupDate) : null
+    const pickupDate = pickupDateRaw && !Number.isNaN(pickupDateRaw.getTime()) ? pickupDateRaw : null
+    const noteLines: string[] = []
+    if (typeof body?.specialInstructions === "string" && body.specialInstructions.trim()) noteLines.push(body.specialInstructions.trim().slice(0, 800))
+    if (typeof body?.deliveryAddress === "string" && body.deliveryAddress.trim()) noteLines.push(`Deliver to: ${body.deliveryAddress.trim().slice(0, 300)}`)
+    if (payOnDelivery) noteLines.push("Payment: Pay on delivery")
+    const specialInstructions = noteLines.length ? noteLines.join(" | ") : null
 
     if (!idempotencyKey) {
       return NextResponse.json({ error: "idempotencyKey is required" }, { status: 400 })
@@ -141,8 +157,11 @@ export async function POST(request: NextRequest) {
           storeId: activeCart.storeId as string,
           addressId: address.id,
           // Nothing to pay (e.g. 100% coupon): confirmed immediately, no payment gateway involved.
-          status: finalTotals.total.lte(0) ? "CONFIRMED" : "PAYMENT_PENDING",
+          // Pay on delivery: placed as PENDING for the store to confirm, nothing awaits an online payment.
+          status: finalTotals.total.lte(0) ? "CONFIRMED" : payOnDelivery ? "PENDING" : "PAYMENT_PENDING",
           paymentStatus: finalTotals.total.lte(0) ? "PAID" : "PENDING",
+          ...(pickupDate ? { pickupDate } : {}),
+          ...(specialInstructions ? { specialInstructions } : {}),
           currency: finalTotals.currency,
           subtotal: finalTotals.subtotal,
           discount: finalTotals.discount,
@@ -198,6 +217,7 @@ export async function POST(request: NextRequest) {
       couponCode: createdOrder.couponCode,
       // Online payment needed? (false for zero-value orders, which are confirmed immediately)
       paymentRequired: createdOrder.status === "PAYMENT_PENDING",
+      paymentMethod: payOnDelivery ? "COD" : "ONLINE",
     })
   } catch (error: any) {
     // Invalid / expired / exhausted coupon: nothing was written (transaction rolled back).

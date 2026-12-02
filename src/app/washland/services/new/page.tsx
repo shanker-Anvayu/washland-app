@@ -31,8 +31,11 @@ export default function ServiceFormPage({ params }: { params: Promise<{ id: stri
             // If params exists, we are editing
             if (params) {
                 const { id } = await params;
-                setServiceId(id);
-                await fetchService(id);
+                // On the static /new route the params promise resolves to {} (no id), so only edit when one exists.
+                if (id) {
+                    setServiceId(id);
+                    await fetchService(id);
+                }
             }
             await fetchCategories();
             setLoading(false);

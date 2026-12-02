@@ -161,12 +161,6 @@ export default function Header() {
 
   const publicLinks = showPublicNav && (
     <>
-      {!isLoggedIn && (
-        <Link href="/pricing" className={navLink} onClick={closeMenu}>
-          <Tag className={navIcon} aria-hidden />
-          Pricing
-        </Link>
-      )}
       {dark && !isLoggedIn && (
         <>
           <Link href="/locations" className={navLink} onClick={closeMenu}>
@@ -221,10 +215,11 @@ export default function Header() {
   const logo = (
     <Link
       href="/"
-      className={cn('flex shrink-0 items-center', dark && 'rounded-full bg-white/95 px-3 py-1')}
+      className={cn('flex shrink-0 items-center', dark && 'rounded-full bg-white px-4 py-1.5 shadow-sm')}
       aria-label="Washland home"
     >
-      <Image src="/logo.png" alt="Washland Logo" width={160} height={63} className={cn('w-auto', dark ? 'h-8' : 'h-10')} priority />
+      {/* 706x353 source: rendered at 2x the displayed size so it stays sharp on high-DPI screens */}
+      <Image src="/logo.png" alt="Washland Logo" width={240} height={120} sizes="(min-width: 640px) 176px, 144px" quality={95} className={cn('w-auto', dark ? 'h-10 sm:h-12' : 'h-11 sm:h-12')} priority />
     </Link>
   )
 
@@ -246,10 +241,10 @@ export default function Header() {
   if (dark) {
     return (
       // Zero-height sticky shell on the home page so the hero flows behind the pill; reserves its height elsewhere.
-      <header className={cn('pointer-events-none sticky top-0 z-50', overlayHome ? 'h-0' : 'h-[4.5rem]')}>
+      <header className={cn('pointer-events-none sticky top-0 z-50', overlayHome ? 'h-0' : 'h-[6rem]')}>
         <div className="relative px-4 pt-4">
           <div className="pointer-events-auto relative mx-auto max-w-6xl">
-            <div className="flex h-14 items-center justify-between gap-4 rounded-full border border-white/10 bg-[#060B14]/75 px-4 shadow-[0_8px_32px_rgba(0,0,0,0.4)] backdrop-blur-xl sm:px-6">
+            <div className="flex h-[4.75rem] items-center justify-between gap-4 rounded-full border border-white/10 bg-[#060B14]/75 px-4 shadow-[0_8px_32px_rgba(0,0,0,0.4)] backdrop-blur-xl sm:px-6">
               {logo}
 
               {/* Desktop nav */}
@@ -281,7 +276,7 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         {logo}
 
         {/* Desktop nav */}

@@ -66,6 +66,13 @@ export default function CustomerCartPage() {
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number; total: number } | null>(null)
   const [couponMessage, setCouponMessage] = useState<string | null>(null)
   const [applyingCoupon, setApplyingCoupon] = useState(false)
+  // Payment + address extras: pay on delivery always works; no saved address is required.
+  const [paymentMethods, setPaymentMethods] = useState<{ online: boolean; defaultMethod: "ONLINE" | "COD" } | null>(null)
+  const [paymentMethod, setPaymentMethod] = useState<"COD" | "ONLINE">("COD")
+  const [useNewAddress, setUseNewAddress] = useState(false)
+  const [newAddr, setNewAddr] = useState({ street: "", city: "Hyderabad", state: "Telangana", pincode: "" })
+  const [sameAsPickup, setSameAsPickup] = useState(true) // delivery = pickup address by default
+  const [deliveryAddress, setDeliveryAddress] = useState("")
 
   const pageRef = useRef<HTMLDivElement>(null)
   const cartHasItems = (cart?.items.length || 0) > 0
@@ -86,9 +93,28 @@ export default function CustomerCartPage() {
     setUserEmail(localStorage.getItem("userEmail") || "")
     setUserName(localStorage.getItem("userName") || "Customer")
     void loadData()
+    fetch("/api/payments/methods")
+      .then((r) => r.json())
+      .then((m) => {
+        setPaymentMethods(m)
+        setPaymentMethod(m.defaultMethod === "ONLINE" && m.online ? "ONLINE" : "COD")
+      })
+      .catch(() => setPaymentMethods({ online: false, defaultMethod: "COD" }))
   }, [])
 
-  const canContinue = cartHasItems && Boolean(cart?.storeId) && Boolean(selectedAddressId)
+  const newAddressValid = newAddr.street.trim().length > 0 && /^\d{6}$/.test(newAddr.pincode.trim()) && newAddr.city.trim().length > 0 && newAddr.state.trim().length > 0
+  const addressReady = useNewAddress ? newAddressValid : Boolean(selectedAddressId)
+  const deliveryReady = sameAsPickup || deliveryAddress.trim().length > 0
+  const canContinue = cartHasItems && Boolean(cart?.storeId) && addressReady && deliveryReady
+
+  // Washland has a single store: select it automatically so customers never get stuck on this step.
+  useEffect(() => {
+    if (cart && cartHasItems && !cart.storeId && stores.length === 1) {
+      setSelectedStoreId(stores[0].id)
+      void saveStoreSelection(stores[0].id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart?.id, cart?.storeId, cartHasItems, stores.length])
 
   const currencySymbol = useMemo(() => (cart?.currency === "INR" ? "Rs" : cart?.currency || ""), [cart?.currency])
 
@@ -131,6 +157,7 @@ export default function CustomerCartPage() {
 
       const defaultAddress = parsedAddresses.find((address: Address) => address.isDefault)
       setSelectedAddressId(defaultAddress?.id || parsedAddresses[0]?.id || "")
+      setUseNewAddress(parsedAddresses.length === 0)
     } catch (fetchError) {
       console.error("Error loading cart page data:", fetchError)
       setError("Failed to load cart")
@@ -171,8 +198,8 @@ export default function CustomerCartPage() {
     setCart(data.cart)
   }
 
-  const saveStoreSelection = async () => {
-    if (!selectedStoreId) return
+  const saveStoreSelection = async (storeId: string = selectedStoreId) => {
+    if (!storeId) return
     setSavingStore(true)
     setError(null)
 
@@ -180,7 +207,7 @@ export default function CustomerCartPage() {
       const response = await fetch("/api/customer/cart/select-store", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storeId: selectedStoreId }),
+        body: JSON.stringify({ storeId }),
       })
 
       const data = await response.json()
@@ -249,8 +276,8 @@ export default function CustomerCartPage() {
   }
 
   const handleCheckout = async () => {
-    if (!cart || !selectedAddressId) {
-      setError("Please select an address before checkout")
+    if (!cart || !addressReady) {
+      setError("Please choose or enter your pickup address before checkout")
       return
     }
 
@@ -258,6 +285,27 @@ export default function CustomerCartPage() {
     setError(null)
 
     try {
+      let addressId = selectedAddressId
+      if (useNewAddress) {
+        const created = await fetch("/api/customer/addresses", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "HOME",
+            address: newAddr.street.trim(),
+            city: newAddr.city.trim(),
+            state: newAddr.state.trim(),
+            pincode: newAddr.pincode.trim(),
+            isDefault: addresses.length === 0,
+          }),
+        })
+        const createdBody = await created.json().catch(() => ({}))
+        if (!created.ok || !createdBody?.address?.id) {
+          setError(createdBody?.error || "Could not save your address")
+          return
+        }
+        addressId = createdBody.address.id
+      }
       const idempotencyKey = getOrCreateIdempotencyKey()
       const response = await fetch("/api/customer/checkout", {
         method: "POST",
@@ -266,7 +314,9 @@ export default function CustomerCartPage() {
         },
         body: JSON.stringify({
           idempotencyKey,
-          addressId: selectedAddressId,
+          addressId,
+          paymentMethod,
+          ...(sameAsPickup ? {} : { deliveryAddress: deliveryAddress.trim() }),
           // Only the code is sent; the discount is calculated on the server.
           ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
         }),
@@ -393,6 +443,7 @@ export default function CustomerCartPage() {
                 ))}
               </ul>
 
+              {stores.length !== 1 && (
               <Card data-anim>
                 <CardHeader title="Select Store" className="mb-3" />
                 <div className="flex flex-wrap items-end gap-2">
@@ -406,31 +457,100 @@ export default function CustomerCartPage() {
                       ))}
                     </Select>
                   </div>
-                  <Button onClick={saveStoreSelection} disabled={!selectedStoreId} loading={savingStore}>
+                  <Button onClick={() => saveStoreSelection()} disabled={!selectedStoreId} loading={savingStore}>
                     {savingStore ? "Saving..." : "Save Store"}
                   </Button>
                 </div>
               </Card>
+              )}
 
               <Card data-anim>
-                <CardHeader title="Delivery Address" className="mb-3" />
-                <Select aria-label="Delivery Address" value={selectedAddressId} onChange={(e) => setSelectedAddressId(e.target.value)}>
-                  <option value="">Choose an address</option>
-                  {addresses.map((address) => (
-                    <option key={address.id} value={address.id}>
-                      {address.title}: {address.street}, {address.city}, {address.state} {address.zipCode}
-                    </option>
-                  ))}
-                </Select>
-                {addresses.length === 0 && (
-                  <p className="mt-2 text-sm text-slate-500">
-                    No saved addresses found. Add one in{" "}
-                    <Link href="/customer/addresses" className="font-medium text-primary hover:underline">
-                      My Addresses
-                    </Link>
-                    .
-                  </p>
+                <CardHeader title="Pickup Address" className="mb-3" />
+                {addresses.length > 0 && (
+                  <Select
+                    aria-label="Pickup Address"
+                    value={useNewAddress ? "__new__" : selectedAddressId}
+                    onChange={(e) => {
+                      if (e.target.value === "__new__") setUseNewAddress(true)
+                      else {
+                        setUseNewAddress(false)
+                        setSelectedAddressId(e.target.value)
+                      }
+                    }}
+                  >
+                    {addresses.map((address) => (
+                      <option key={address.id} value={address.id}>
+                        {address.title}: {address.street}, {address.city}, {address.state} {address.zipCode}
+                      </option>
+                    ))}
+                    <option value="__new__">+ Enter a new address</option>
+                  </Select>
                 )}
+                {useNewAddress && (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <input
+                      aria-label="Street address"
+                      placeholder="House / flat no., street, area"
+                      value={newAddr.street}
+                      onChange={(e) => setNewAddr((a) => ({ ...a, street: e.target.value }))}
+                      className="h-10 rounded-lg border border-border bg-surface px-3 text-sm text-navy focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 sm:col-span-2"
+                    />
+                    <input aria-label="City" placeholder="City" value={newAddr.city} onChange={(e) => setNewAddr((a) => ({ ...a, city: e.target.value }))} className="h-10 rounded-lg border border-border bg-surface px-3 text-sm text-navy focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                    <input aria-label="State" placeholder="State" value={newAddr.state} onChange={(e) => setNewAddr((a) => ({ ...a, state: e.target.value }))} className="h-10 rounded-lg border border-border bg-surface px-3 text-sm text-navy focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                    <input
+                      aria-label="Pincode"
+                      inputMode="numeric"
+                      placeholder="Pincode (6 digits)"
+                      value={newAddr.pincode}
+                      onChange={(e) => setNewAddr((a) => ({ ...a, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
+                      className="h-10 rounded-lg border border-border bg-surface px-3 text-sm text-navy focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    />
+                  </div>
+                )}
+
+                <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm text-navy">
+                  <input
+                    type="checkbox"
+                    checked={sameAsPickup}
+                    onChange={(e) => setSameAsPickup(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                  />
+                  <span>
+                    <span className="font-medium">Same as pickup address</span>
+                    <span className="block text-slate-500">Deliver your clothes back to the pickup address.</span>
+                  </span>
+                </label>
+                {!sameAsPickup && (
+                  <input
+                    aria-label="Delivery address"
+                    placeholder="Delivery address (house / flat no., street, area, pincode)"
+                    value={deliveryAddress}
+                    onChange={(e) => setDeliveryAddress(e.target.value)}
+                    className="mt-3 h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-navy focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                )}
+              </Card>
+
+              <Card data-anim>
+                <CardHeader title="Payment" className="mb-3" />
+                <div className="space-y-2" role="radiogroup" aria-label="Payment method">
+                  <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm ${paymentMethod === "COD" ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border"}`}>
+                    <input type="radio" name="payment" checked={paymentMethod === "COD"} onChange={() => setPaymentMethod("COD")} className="mt-0.5 h-4 w-4 text-primary focus:ring-primary" />
+                    <span>
+                      <span className="font-medium text-navy">Pay on delivery</span>
+                      <span className="block text-slate-500">Pay by cash or UPI when your clothes are delivered.</span>
+                    </span>
+                  </label>
+                  {paymentMethods?.online && (
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm ${paymentMethod === "ONLINE" ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border"}`}>
+                      <input type="radio" name="payment" checked={paymentMethod === "ONLINE"} onChange={() => setPaymentMethod("ONLINE")} className="mt-0.5 h-4 w-4 text-primary focus:ring-primary" />
+                      <span>
+                        <span className="font-medium text-navy">Pay online</span>
+                        <span className="block text-slate-500">UPI, cards and net banking.</span>
+                      </span>
+                    </label>
+                  )}
+                </div>
               </Card>
             </div>
 
@@ -497,10 +617,10 @@ export default function CustomerCartPage() {
                   )}
                 </dl>
                 <Button size="lg" className="mt-4 w-full" disabled={!canContinue} loading={checkingOut} onClick={handleCheckout}>
-                  {checkingOut ? "Processing..." : "Continue to Checkout"}
+                  {checkingOut ? "Processing..." : paymentMethod === "ONLINE" ? "Continue to Payment" : "Place Order"}
                 </Button>
                 {!canContinue && (
-                  <p className="mt-2 text-xs text-slate-500">Select a store and a delivery address to continue.</p>
+                  <p className="mt-2 text-xs text-slate-500">Choose or enter your pickup address to continue.</p>
                 )}
               </Card>
             </aside>

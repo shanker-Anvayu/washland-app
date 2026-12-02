@@ -78,7 +78,7 @@ export default function UserViewEditPage() {
 
       if (response.ok) {
         const data = await response.json()
-        setUser(data)
+        setUser({ ...data, managedFranchises: data.managedFranchises ?? [], managedStores: data.managedStores ?? [], _count: data._count ?? { orders: 0 } })
         setFormData({
           firstName: data.firstName || '',
           lastName: data.lastName || '',
@@ -536,7 +536,7 @@ export default function UserViewEditPage() {
                       {/* This would need to be populated with actual stores */}
                       {user.managedStores.map(store => (
                         <option key={store.id} value={store.id}>
-                          {store.name} - {store.franchise.name}
+                          {store.franchise?.name ? `${store.name} - ${store.franchise.name}` : store.name}
                         </option>
                       ))}
                     </select>
@@ -780,7 +780,7 @@ export default function UserViewEditPage() {
                               marginBottom: '0.25rem'
                             }}>
                               {store.name}
-                              <span style={{ color: '#9ca3af' }}> • {store.franchise.name}</span>
+                              {store.franchise?.name && <span style={{ color: '#9ca3af' }}> • {store.franchise.name}</span>}
                             </div>
                           ))}
                         </div>

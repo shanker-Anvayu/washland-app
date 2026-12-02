@@ -105,22 +105,10 @@ export default React.memo(function UnifiedSidebar({
         },
         {
           label: 'Reports',
-          href: '/washland/reports',
+          href: '/washland/orders/analytics',
           icon: <ReportsIcon />,
           children: [
-            { label: 'Business Analytics', href: '/washland/reports', icon: <AnalyticsIcon /> },
-            { label: 'Financial Reports', href: '/washland/reports/financial', icon: <FinanceIcon /> },
-            { label: 'Customer Reports', href: '/washland/reports/customers', icon: <CustomersIcon /> }
-          ]
-        },
-        {
-          label: 'Settings',
-          href: '/washland/settings',
-          icon: <SettingsIcon />,
-          children: [
-            { label: 'General Settings', href: '/washland/settings', icon: <SettingsIcon /> },
-            { label: 'Payment Settings', href: '/washland/settings/payments', icon: <PaymentIcon /> },
-            { label: 'Notification Settings', href: '/washland/settings/notifications', icon: <NotificationIcon /> }
+            { label: 'Business Analytics', href: '/washland/orders/analytics', icon: <AnalyticsIcon /> }
           ]
         }
       ]
@@ -235,7 +223,7 @@ export default React.memo(function UnifiedSidebar({
     return [
       {
         label: 'Dashboard',
-        href: '/dashboard',
+        href: '/',
         icon: <DashboardIcon />
       }
     ]
@@ -328,7 +316,7 @@ export default React.memo(function UnifiedSidebar({
           userRole === 'SUPER_ADMIN' ? '/washland/dashboard' :
           userRole === 'FRANCHISE_ADMIN' || userRole === 'STORE_ADMIN' ? '/admin/dashboard' :
           userRole === 'CUSTOMER' ? '/customer/dashboard' :
-          '/dashboard'
+          '/'
         } style={{ textDecoration: 'none', color: 'inherit' }}>
           <div style={{
             display: 'flex',

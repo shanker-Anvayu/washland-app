@@ -59,7 +59,7 @@ export default function NewUserPage() {
       const storesResponse = await fetch('/api/admin/stores')
       if (storesResponse.ok) {
         const storesData = await storesResponse.json()
-        setStores(storesData)
+        setStores(Array.isArray(storesData) ? storesData : [])
       }
     } catch (error) {
       console.error('Error loading data:', error)
@@ -380,7 +380,7 @@ export default function NewUserPage() {
                     <option value="">Select a store</option>
                     {stores.map(store => (
                       <option key={store.id} value={store.id}>
-                        {store.name} - {store.franchise.name}
+                        {store.franchise?.name ? `${store.name} - ${store.franchise.name}` : store.name}
                       </option>
                     ))}
                   </select>

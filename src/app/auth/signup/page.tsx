@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { CheckCircle2 } from "lucide-react"
@@ -8,8 +8,11 @@ import { useToast } from '@/components/ToastProvider'
 import PhoneOtp, { type OtpVerified } from '@/components/otp/PhoneOtp'
 import { AuthCard, AuthAlert } from "@/components/auth/AuthCard"
 import { Button, Input } from "@/components/ui"
+import { readSafeNext } from "@/lib/safe-next"
 
 export default function SignUpPage() {
+  const [nextPath, setNextPath] = useState<string | null>(null)
+  useEffect(() => setNextPath(readSafeNext()), [])
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -65,7 +68,7 @@ export default function SignUpPage() {
         setSuccess(true)
         toast.success("Account Created Successfully", "Redirecting you to sign in page...")
         setTimeout(() => {
-          router.push("/auth/signin?message=Account created successfully. Please sign in.")
+          router.push(`/auth/signin?message=Account created successfully. Please sign in.${nextPath ? `&next=${encodeURIComponent(nextPath)}` : ""}`)
         }, 2000)
       } else {
         // Handle specific error types
@@ -112,7 +115,7 @@ export default function SignUpPage() {
         <div className="space-y-3">
           <p>
             Already have an account?{" "}
-            <Link href="/auth/signin" className="font-medium text-primary hover:text-primary-hover">
+            <Link href={nextPath ? `/auth/signin?next=${encodeURIComponent(nextPath)}` : "/auth/signin"} className="font-medium text-primary hover:text-primary-hover">
               Sign in
             </Link>
           </p>

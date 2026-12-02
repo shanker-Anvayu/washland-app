@@ -70,7 +70,8 @@ export default function UsersPage() {
       const response = await fetch(`/api/admin/users${params}`)
       if (response.ok) {
         const data = await response.json()
-        setUsers(data)
+        // The API returns no franchise data after the single-store refactor; normalise so the table never crashes.
+        setUsers(Array.isArray(data) ? data.map((u: any) => ({ ...u, managedFranchises: u.managedFranchises ?? [], managedStores: u.managedStores ?? [], _count: u._count ?? { orders: 0 } })) : [])
       }
     } catch (error) {
       console.error('Failed to fetch users:', error)
@@ -275,9 +276,11 @@ export default function UsersPage() {
                             <div style={{ fontSize: '0.875rem', color: '#374151' }}>
                               Store: {user.managedStores[0].name}
                             </div>
-                            <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>
-                              {user.managedStores[0].franchise.name}
-                            </div>
+                            {user.managedStores[0].franchise?.name && (
+                              <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>
+                                {user.managedStores[0].franchise.name}
+                              </div>
+                            )}
                           </div>
                         )}
                         {user.managedFranchises.length === 0 && user.managedStores.length === 0 && (

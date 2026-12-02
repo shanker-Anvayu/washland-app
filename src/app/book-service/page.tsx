@@ -1,12 +1,15 @@
 "use client"
 
-import { useState, useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { AlertTriangle, Check, Search, ShoppingCart, Phone } from "lucide-react"
-import { useRouter } from 'next/navigation'
-import CustomerDashboardLayout from '@/components/CustomerDashboardLayout'
+import { useRouter } from "next/navigation"
+import { useSession } from "next-auth/react"
+import { AlertTriangle, Building2, Check, Minus, Phone, Plus, Search, ShoppingCart, Trash2 } from "lucide-react"
+import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
 import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
 import { Badge, Button, Card, EmptyState, Input, Select, buttonStyles, cn } from "@/components/ui"
+import { payWithRazorpay } from "@/lib/payments/client"
+import { SERVICE_GROUPS, groupOfService, unitOfService, type ServiceGroupKey } from "@/lib/service-groups"
 
 interface CatalogService {
   id: string
@@ -18,114 +21,178 @@ interface CatalogService {
   effectivePrice?: number
 }
 
+interface SavedAddress {
+  id: string
+  street: string
+  city: string
+  state: string
+  zipCode: string
+  isDefault?: boolean
+}
+
+interface BookingDetails {
+  street: string
+  city: string
+  state: string
+  pincode: string
+  pickupDate: string
+  pickupTime: string
+  sameAsPickup: boolean
+  deliveryAddress: string
+  specialInstructions: string
+  paymentMethod: "" | "COD" | "ONLINE"
+}
+
+const CART_KEY = "wl:cart"
+const DETAILS_KEY = "wl:booking"
+const IDEMPOTENCY_KEY = "wl:booking:idem"
+
+const emptyDetails: BookingDetails = {
+  street: "",
+  city: "Hyderabad",
+  state: "Telangana",
+  pincode: "",
+  pickupDate: "",
+  pickupTime: "",
+  sameAsPickup: true, // checked by default: delivery goes to the pickup address
+  deliveryAddress: "",
+  specialInstructions: "",
+  paymentMethod: "",
+}
+
+const TIME_SLOTS = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"]
+const timeLabel = (t: string) => {
+  const h = Number(t.slice(0, 2))
+  return `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`
+}
+const todayISO = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+const textareaClass =
+  "block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-slate-400 " +
+  "focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+
 export default function BookServicePage() {
   const router = useRouter()
   const pageRef = useRef<HTMLDivElement>(null)
-  const [selectedServices, setSelectedServices] = useState<string[]>([])
-  const [addingItemByService, setAddingItemByService] = useState<Record<string, boolean>>({})
-  const [cartNotice, setCartNotice] = useState<string | null>(null)
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
-  const [userInfo, setUserInfo] = useState<{name?: string, email?: string}>({})
+  const { data: session, status } = useSession()
+  const isCustomer = status === "authenticated" && session?.user?.role === "CUSTOMER"
+  const userName = [session?.user?.firstName, session?.user?.lastName].filter(Boolean).join(" ") || "Customer"
+
   const [services, setServices] = useState<CatalogService[]>([])
   const [servicesLoading, setServicesLoading] = useState(true)
   const [servicesError, setServicesError] = useState<string | null>(null)
   const [serviceSearch, setServiceSearch] = useState("")
-  const [selectedCategory, setSelectedCategory] = useState("all")
-  const [priceFilter, setPriceFilter] = useState<"all" | "under-100" | "under-250" | "under-500" | "above-500">("all")
-  const [sortBy, setSortBy] = useState<"relevance" | "price-asc" | "price-desc" | "name-asc">("relevance")
-  const [showAllServices, setShowAllServices] = useState(false)
-  const [formData, setFormData] = useState({
-    pickupAddress: "",
-    pickupDate: "",
-    pickupTime: "",
-    deliveryAddress: "",
-    specialInstructions: ""
-  })
+  const [sortBy, setSortBy] = useState<"recommended" | "price-asc" | "price-desc" | "name-asc">("recommended")
 
+  // Cart + booking details live in localStorage so a guest keeps everything across sign-in / sign-up.
+  const [cart, setCart] = useState<Record<string, number>>({})
+  const [details, setDetails] = useState<BookingDetails>(emptyDetails)
+  const [hydrated, setHydrated] = useState(false)
+
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([])
+  const [paymentMethods, setPaymentMethods] = useState<{ online: boolean; cod: boolean; defaultMethod: "ONLINE" | "COD" } | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [showAuthPrompt, setShowAuthPrompt] = useState(false)
+  const [placing, setPlacing] = useState(false)
+
+  // ---- hydrate draft from localStorage
   useEffect(() => {
-    // Check if user is logged in
-    const userRole = localStorage.getItem('userRole')
-    const userId = localStorage.getItem('userId')
-    const userEmail = localStorage.getItem('userEmail')
-    const userName = localStorage.getItem('userName')
-    const savedSelection = localStorage.getItem('bookService:selectedServices')
-
-    if (savedSelection) {
-      try {
-        const parsed = JSON.parse(savedSelection)
-        if (Array.isArray(parsed)) {
-          setSelectedServices(parsed)
-        }
-      } catch (error) {
-        console.error('Failed to parse saved service selection', error)
+    try {
+      const savedCart = JSON.parse(localStorage.getItem(CART_KEY) || "{}")
+      if (savedCart && typeof savedCart === "object") {
+        const clean: Record<string, number> = {}
+        for (const [id, q] of Object.entries(savedCart)) if (Number.isInteger(q) && (q as number) > 0) clean[id] = q as number
+        setCart(clean)
       }
+      const savedDetails = JSON.parse(localStorage.getItem(DETAILS_KEY) || "null")
+      if (savedDetails && typeof savedDetails === "object") setDetails({ ...emptyDetails, ...savedDetails })
+    } catch {
+      /* ignore corrupt drafts */
     }
-
-    if (userRole && userId) {
-      setIsLoggedIn(true)
-      setUserInfo({
-        name: userName || 'Customer',
-        email: userEmail || ''
-      })
-    }
+    setHydrated(true)
   }, [])
 
   useEffect(() => {
-    localStorage.setItem('bookService:selectedServices', JSON.stringify(selectedServices))
-  }, [selectedServices])
+    if (!hydrated) return
+    localStorage.setItem(CART_KEY, JSON.stringify(cart))
+  }, [cart, hydrated])
 
   useEffect(() => {
-    // Fetch services from API
+    if (!hydrated) return
+    localStorage.setItem(DETAILS_KEY, JSON.stringify(details))
+  }, [details, hydrated])
+
+  // ---- catalog
+  useEffect(() => {
     const fetchServices = async () => {
       try {
-        const response = await fetch('/api/services')
-        if (!response.ok) {
-          throw new Error('Failed to fetch services')
-        }
+        const response = await fetch("/api/services")
+        if (!response.ok) throw new Error("Failed to fetch services")
         const data = await response.json()
-        setServices(data)
+        setServices(Array.isArray(data) ? data : [])
       } catch (err: any) {
-        // Not an error for the user: /api/services needs the database. Fall back to /api/pricing,
-        // which serves the same active services (or the built-in default price list).
-        console.warn('Primary services endpoint unavailable, using /api/pricing:', err)
+        // /api/services needs the database. Fall back to /api/pricing, which serves the same active services.
         try {
-          const res = await fetch('/api/pricing')
-          if (!res.ok) throw new Error('Failed to fetch pricing')
+          const res = await fetch("/api/pricing")
+          if (!res.ok) throw new Error("Failed to fetch pricing")
           const json = await res.json()
-          const rows: Array<{ id: string; title?: string; description?: string; price?: number }> =
-            Array.isArray(json?.data) ? json.data : []
-          if (rows.length === 0) throw new Error('No pricing returned')
+          const rows: Array<{ id: string; title?: string; description?: string; price?: number }> = Array.isArray(json?.data) ? json.data : []
+          if (rows.length === 0) throw new Error("No pricing returned")
           setServices(
             rows.map((row) => ({
               id: row.id,
-              name: row.title || 'Service',
+              name: row.title || "Service",
               description: row.description,
-              price: `From INR ${Number(row.price ?? 0)}`,
               basePrice: Number(row.price ?? 0),
               effectivePrice: Number(row.price ?? 0),
             }))
           )
           return
-        } catch (fallbackErr) {
-          console.warn('Pricing fallback failed:', fallbackErr)
+        } catch {
+          setServicesError(err.message || "Failed to load services")
         }
-        setServicesError(err.message || 'Failed to load services')
-        // Last resort: built-in default services
-        setServices([
-          { id: "dry-cleaning", name: "Dry Cleaning", price: "From ₹600", description: "Professional dry cleaning for delicate fabrics" },
-          { id: "laundry", name: "Laundry Service", price: "From ₹44/kg", description: "Wash, dry, and fold service" },
-          { id: "alterations", name: "Alterations", price: "From ₹1200", description: "Expert tailoring and alterations" },
-          { id: "shoe-cleaning", name: "Shoe Cleaning", price: "From ₹600", description: "Professional shoe cleaning and care" },
-          { id: "comforter", name: "Comforter Cleaning", price: "From ₹1,800", description: "Deep cleaning for bedding" },
-          { id: "wedding-dress", name: "Wedding Dress Care", price: "From ₹10,500", description: "Specialized cleaning and preservation" }
-        ])
       } finally {
         setServicesLoading(false)
       }
     }
-
     fetchServices()
   }, [])
+
+  // ---- payment methods (pay on delivery always; online once Razorpay keys exist)
+  useEffect(() => {
+    fetch("/api/payments/methods")
+      .then((r) => r.json())
+      .then((m) => setPaymentMethods(m))
+      .catch(() => setPaymentMethods({ online: false, cod: true, defaultMethod: "COD" }))
+  }, [])
+
+  useEffect(() => {
+    if (!paymentMethods) return
+    setDetails((d) => {
+      const valid = d.paymentMethod === "COD" || (d.paymentMethod === "ONLINE" && paymentMethods.online)
+      return valid ? d : { ...d, paymentMethod: paymentMethods.defaultMethod }
+    })
+  }, [paymentMethods])
+
+  // ---- saved addresses for signed-in customers (optional shortcut; never required)
+  useEffect(() => {
+    if (!isCustomer) return
+    fetch("/api/customer/addresses")
+      .then((r) => (r.ok ? r.json() : { addresses: [] }))
+      .then((data) => {
+        const list: SavedAddress[] = Array.isArray(data?.addresses) ? data.addresses : []
+        setSavedAddresses(list)
+        setDetails((d) => {
+          if (d.street || list.length === 0) return d
+          const a = list.find((x) => x.isDefault) || list[0]
+          return { ...d, street: a.street, city: a.city, state: a.state, pincode: a.zipCode }
+        })
+      })
+      .catch(() => {})
+  }, [isCustomer])
 
   useGSAP(
     () => {
@@ -135,496 +202,565 @@ export default function BookServicePage() {
       })
       return () => mm.revert()
     },
-    { scope: pageRef, dependencies: [isLoggedIn] }
+    { scope: pageRef }
   )
 
-  const handleServiceToggle = (serviceId: string) => {
-    setSelectedServices(prev => 
-      prev.includes(serviceId) 
-        ? prev.filter(id => id !== serviceId)
-        : [...prev, serviceId]
-    )
+  // jump to a group when arriving from the landing page (/book-service#dry-cleaning)
+  useEffect(() => {
+    if (servicesLoading || !window.location.hash) return
+    const el = document.getElementById(window.location.hash.slice(1))
+    if (el) setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 150)
+  }, [servicesLoading])
+
+  const priceOf = (s: CatalogService) => {
+    if (typeof s.effectivePrice === "number") return s.effectivePrice
+    if (typeof s.basePrice === "number") return s.basePrice
+    const m = (s.price || "").replace(/,/g, "").match(/(\d+(\.\d+)?)/)
+    return m ? Number(m[1]) : 0
+  }
+  const priceLabel = (s: CatalogService) => {
+    const unit = unitOfService(s.name)
+    return `₹${priceOf(s).toLocaleString("en-IN")}${unit ? ` / ${unit}` : ""}`
   }
 
-  const getNumericPrice = (service: CatalogService) => {
-    if (typeof service.effectivePrice === "number") return service.effectivePrice
-    if (typeof service.basePrice === "number") return service.basePrice
-    const priceText = service.price || ""
-    const matched = priceText.replace(/,/g, "").match(/(\d+(\.\d+)?)/)
-    return matched ? Number(matched[1]) : 0
-  }
-
-  const categories = useMemo(() => {
-    const values = new Set<string>()
-    services.forEach((service) => {
-      const category = service.category?.trim()
-      if (category) values.add(category)
-    })
-    return ["all", ...Array.from(values).sort((a, b) => a.localeCompare(b))]
-  }, [services])
-
-  const filteredServices = useMemo(() => {
+  const grouped = useMemo(() => {
     const q = serviceSearch.trim().toLowerCase()
-    const filtered = services.filter((service) => {
-      if (selectedCategory !== "all" && (service.category || "").toLowerCase() !== selectedCategory.toLowerCase()) {
-        return false
+    const filtered = services.filter((s) => !q || `${s.name} ${s.description || ""} ${s.category || ""}`.toLowerCase().includes(q))
+    const byGroup = new Map<ServiceGroupKey, CatalogService[]>()
+    for (const s of filtered) {
+      const g = groupOfService({ name: s.name, category: s.category })
+      byGroup.set(g, [...(byGroup.get(g) || []), s])
+    }
+    const sorter = (g: ServiceGroupKey) => (a: CatalogService, b: CatalogService) => {
+      if (sortBy === "price-asc") return priceOf(a) - priceOf(b)
+      if (sortBy === "price-desc") return priceOf(b) - priceOf(a)
+      if (sortBy === "name-asc") return a.name.localeCompare(b.name)
+      // recommended: Wash & Fold per kg surfaces first, then cheapest first
+      if (g === "wash-fold") {
+        const ak = unitOfService(a.name) === "kg" ? 0 : 1
+        const bk = unitOfService(b.name) === "kg" ? 0 : 1
+        if (ak !== bk) return ak - bk
       }
+      return priceOf(a) - priceOf(b)
+    }
+    return SERVICE_GROUPS.map((group) => ({
+      group,
+      items: [...(byGroup.get(group.key) || [])].sort(sorter(group.key)),
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services, serviceSearch, sortBy])
 
-      const numericPrice = getNumericPrice(service)
-      if (priceFilter === "under-100" && numericPrice >= 100) return false
-      if (priceFilter === "under-250" && numericPrice >= 250) return false
-      if (priceFilter === "under-500" && numericPrice >= 500) return false
-      if (priceFilter === "above-500" && numericPrice <= 500) return false
+  const matchCount = grouped.reduce((n, g) => n + g.items.length, 0)
 
-      if (!q) return true
-      const haystack = `${service.name} ${service.description || ""} ${service.category || ""}`.toLowerCase()
-      return haystack.includes(q)
+  const cartLines = useMemo(
+    () =>
+      Object.entries(cart)
+        .map(([id, qty]) => ({ service: services.find((s) => s.id === id), qty }))
+        .filter((l): l is { service: CatalogService; qty: number } => Boolean(l.service)),
+    [cart, services]
+  )
+  const cartCount = cartLines.reduce((n, l) => n + l.qty, 0)
+  const estimate = cartLines.reduce((sum, l) => sum + priceOf(l.service) * l.qty, 0)
+  const hasPerKg = cartLines.some((l) => unitOfService(l.service.name) === "kg")
+
+  const addToCart = (id: string) => setCart((c) => ({ ...c, [id]: (c[id] || 0) + 1 }))
+  const setQty = (id: string, qty: number) =>
+    setCart((c) => {
+      const next = { ...c }
+      if (qty <= 0) delete next[id]
+      else next[id] = Math.min(qty, 99)
+      return next
     })
 
-    const sorted = [...filtered]
-    if (sortBy === "price-asc") {
-      sorted.sort((a, b) => getNumericPrice(a) - getNumericPrice(b))
-    } else if (sortBy === "price-desc") {
-      sorted.sort((a, b) => getNumericPrice(b) - getNumericPrice(a))
-    } else if (sortBy === "name-asc") {
-      sorted.sort((a, b) => a.name.localeCompare(b.name))
-    }
-
-    return sorted
-  }, [services, serviceSearch, selectedCategory, priceFilter, sortBy])
-
-  const visibleServices = useMemo(() => {
-    if (showAllServices) return filteredServices
-    return filteredServices.slice(0, 12)
-  }, [filteredServices, showAllServices])
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setFormData(prev => ({
-      ...prev,
-      [e.target.name]: e.target.value
-    }))
+  const setField = (name: keyof BookingDetails, value: string | boolean) => {
+    setFormError(null)
+    setDetails((d) => ({ ...d, [name]: value }))
   }
 
-  const handleAddToCart = async (serviceId: string) => {
-    if (!isLoggedIn) {
-      router.push('/auth/signin')
+  const validate = (): string | null => {
+    if (cartCount === 0) return "Add at least one service to your cart."
+    if (!details.street.trim()) return "Please enter your pickup address."
+    if (!details.city.trim() || !details.state.trim()) return "Please enter the city and state for pickup."
+    if (!/^\d{6}$/.test(details.pincode.trim())) return "Please enter a valid 6-digit pincode."
+    if (!details.pickupDate) return "Please choose a pickup date."
+    if (!details.pickupTime) return "Please choose a pickup time."
+    if (!details.sameAsPickup && !details.deliveryAddress.trim()) return "Please enter the delivery address, or tick 'Same as pickup address'."
+    return null
+  }
+
+  // ---- place order
+  const handlePlaceOrder = async () => {
+    const problem = validate()
+    if (problem) {
+      setFormError(problem)
+      setShowAuthPrompt(false)
+      return
+    }
+    if (!isCustomer) {
+      // Everything is already saved in localStorage; ask for sign-in only now.
+      setFormError(null)
+      setShowAuthPrompt(true)
       return
     }
 
-    setCartNotice(null)
-    setAddingItemByService(prev => ({ ...prev, [serviceId]: true }))
-
+    setPlacing(true)
+    setFormError(null)
     try {
-      const response = await fetch('/api/customer/cart/items', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          serviceId,
-          quantity: 1
+      const json = async (res: Response) => res.json().catch(() => ({}))
+
+      const stores = await json(await fetch("/api/public/stores"))
+      const storeId = Array.isArray(stores) ? stores[0]?.id : null
+      if (!storeId) throw new Error("No store is available right now. Please try again shortly.")
+
+      // 1. Reset the server cart to exactly what is in this booking.
+      const cartRes = await fetch("/api/customer/cart")
+      if (cartRes.status === 401) throw new Error("Please sign in again to place your order.")
+      const existing = (await json(cartRes))?.cart?.items || []
+      for (const item of existing) await fetch(`/api/customer/cart/items/${item.id}`, { method: "DELETE" })
+      for (const line of cartLines) {
+        const r = await fetch("/api/customer/cart/items", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ serviceId: line.service.id, quantity: line.qty }),
         })
+        if (!r.ok) throw new Error((await json(r)).error || `Could not add ${line.service.name} to your order.`)
+      }
+      const sel = await fetch("/api/customer/cart/select-store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storeId }),
       })
+      if (!sel.ok) throw new Error((await json(sel)).error || "Could not prepare your order.")
 
-      if (response.status === 401) {
-        router.push('/auth/signin')
-        return
+      // 2. Pickup address: reuse an identical saved one, otherwise save it.
+      const addrList: SavedAddress[] = (await json(await fetch("/api/customer/addresses")))?.addresses || []
+      const same = addrList.find(
+        (a) => a.street.trim().toLowerCase() === details.street.trim().toLowerCase() && a.zipCode === details.pincode.trim()
+      )
+      let addressId = same?.id
+      if (!addressId) {
+        const created = await fetch("/api/customer/addresses", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "HOME",
+            address: details.street.trim(),
+            city: details.city.trim(),
+            state: details.state.trim(),
+            pincode: details.pincode.trim(),
+            isDefault: addrList.length === 0,
+          }),
+        })
+        const body = await json(created)
+        if (!created.ok || !body?.address?.id) throw new Error(body?.error || "Could not save your pickup address.")
+        addressId = body.address.id
       }
 
-      const data = await response.json()
-      if (!response.ok) {
-        setCartNotice(data.error || 'Failed to add item to cart')
+      // 3. Checkout (the same idempotency key is reused if the attempt is retried).
+      let idem = localStorage.getItem(IDEMPOTENCY_KEY)
+      if (!idem) {
+        idem = crypto.randomUUID()
+        localStorage.setItem(IDEMPOTENCY_KEY, idem)
+      }
+      const pickupDate = new Date(`${details.pickupDate}T${details.pickupTime}:00`).toISOString()
+      const checkout = await fetch("/api/customer/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idempotencyKey: idem,
+          addressId,
+          pickupDate,
+          specialInstructions: details.specialInstructions,
+          // Delivery goes to the pickup address unless the customer unticked "Same as pickup address".
+          ...(details.sameAsPickup ? {} : { deliveryAddress: details.deliveryAddress }),
+          paymentMethod: details.paymentMethod || paymentMethods?.defaultMethod || "COD",
+        }),
+      })
+      const order = await json(checkout)
+      if (!checkout.ok) throw new Error(order?.error || "We could not place your order. Please try again.")
+
+      localStorage.removeItem(IDEMPOTENCY_KEY)
+      localStorage.removeItem(CART_KEY)
+      localStorage.setItem(DETAILS_KEY, JSON.stringify({ ...details, pickupDate: "", pickupTime: "", specialInstructions: "" }))
+
+      if (order.paymentRequired && order.orderId) {
+        const outcome = await payWithRazorpay("ORDER", order.orderId)
+        window.location.href = `/customer/orders/${order.orderId}?payment=${outcome.status}`
         return
       }
-
-      setCartNotice('Added to cart')
-    } catch (error) {
-      console.error('Error adding to cart:', error)
-      setCartNotice('Failed to add item to cart')
+      window.location.href = `/customer/orders/${order.orderId}`
+    } catch (err: any) {
+      setFormError(err?.message || "We could not place your order. Please try again.")
     } finally {
-      setAddingItemByService(prev => ({ ...prev, [serviceId]: false }))
+      setPlacing(false)
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    
-    if (!isLoggedIn) {
-      // This shouldn't happen since we check auth, but just in case
-      router.push('/auth/signin')
-      return
-    }
-
-    if (selectedServices.length === 0) {
-      alert("Please select at least one service")
-      return
-    }
-
-    // Here you would normally submit to an API
-    // For now, show success message and redirect to customer dashboard
-    alert("Booking submitted successfully! You will receive a confirmation email shortly.")
-    router.push('/customer/dashboard')
-  }
-
-  const textareaClass =
-    "block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-slate-400 " +
-    "focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-
-  const selectedList = services.filter((s) => selectedServices.includes(s.id))
+  const authNext = encodeURIComponent("/book-service")
 
   const bookingForm = (
     <div ref={pageRef} className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="js-book-head mx-auto mb-10 max-w-3xl text-center">
         <h1 className="text-3xl font-bold tracking-tight text-navy sm:text-4xl">Book Your Service</h1>
         <p className="mt-3 text-lg text-slate-600">
-          {isLoggedIn
-            ? `Welcome back, ${userInfo.name}! Select your services and schedule a convenient pickup time`
-            : "Select your services and schedule a convenient pickup time"}
+          {isCustomer
+            ? `Welcome back, ${userName}! Add your services and schedule a convenient pickup.`
+            : "Add your services, tell us where to pick up, and sign in only when you place the order."}
         </p>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-sm">
-          {isLoggedIn ? (
-            <Link href="/customer/cart" className="inline-flex items-center gap-1.5 font-semibold text-primary hover:text-primary-hover">
-              <ShoppingCart className="h-4 w-4" aria-hidden /> View Cart
-            </Link>
-          ) : (
-            <span className="text-slate-500">Browse freely. Sign in at checkout to place order.</span>
-          )}
-          <span className="text-slate-300" aria-hidden>&bull;</span>
-          <span className="text-slate-700">
-            Selected: <strong>{selectedServices.length}</strong>
+          <span className="inline-flex items-center gap-1.5 text-slate-700">
+            <ShoppingCart className="h-4 w-4" aria-hidden /> In cart: <strong>{cartCount}</strong>
           </span>
           <span className="text-slate-300" aria-hidden>&bull;</span>
           <a href="tel:+919888477748" className="inline-flex items-center gap-1.5 text-slate-700 hover:text-primary">
             <Phone className="h-4 w-4" aria-hidden /> +91 98884 77748
           </a>
         </div>
-        {cartNotice && (
-          <p
-            role="status"
-            className={cn("mt-2 text-sm", cartNotice === "Added to cart" ? "text-accent" : "text-danger")}
-          >
-            {cartNotice}
-          </p>
-        )}
       </div>
 
-      <form onSubmit={handleSubmit}>
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-          <div className="space-y-6">
-            {/* Service Selection */}
-            <Card>
-              <h2 className="mb-4 text-xl font-semibold text-navy">Select Services</h2>
-              <div className="mb-4 space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Input
-                    type="text"
-                    aria-label="Search services"
-                    leftIcon={<Search className="h-4 w-4" aria-hidden />}
-                    placeholder="Search services by name, category, or keyword"
-                    value={serviceSearch}
-                    onChange={(e) => {
-                      setServiceSearch(e.target.value)
-                      setShowAllServices(false)
-                    }}
-                  />
-                  <Select
-                    aria-label="Category"
-                    value={selectedCategory}
-                    onChange={(e) => {
-                      setSelectedCategory(e.target.value)
-                      setShowAllServices(false)
-                    }}
-                  >
-                    {categories.map((category) => (
-                      <option key={category} value={category}>
-                        {category === "all" ? "All Categories" : category}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select
-                    aria-label="Price filter"
-                    value={priceFilter}
-                    onChange={(e) => {
-                      setPriceFilter(e.target.value as typeof priceFilter)
-                      setShowAllServices(false)
-                    }}
-                  >
-                    <option value="all">Any Price</option>
-                    <option value="under-100">Under INR 100</option>
-                    <option value="under-250">Under INR 250</option>
-                    <option value="under-500">Under INR 500</option>
-                    <option value="above-500">Above INR 500</option>
-                  </Select>
-                  <Select
-                    aria-label="Sort services"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                  >
-                    <option value="relevance">Sort: Relevance</option>
-                    <option value="price-asc">Price: Low to High</option>
-                    <option value="price-desc">Price: High to Low</option>
-                    <option value="name-asc">Name: A to Z</option>
-                  </Select>
-                </div>
-                <p className="text-sm text-slate-500" aria-live="polite">
-                  Showing {visibleServices.length} of {filteredServices.length} matching services
-                  {filteredServices.length !== services.length ? ` (from ${services.length} total)` : ""}
-                </p>
-              </div>
-
-              {servicesLoading ? (
-                <div className="grid gap-3 sm:grid-cols-2" aria-busy="true">
-                  {Array.from({ length: 6 }).map((_, index) => (
-                    <div key={index} className="flex animate-pulse items-center gap-3 rounded-xl border border-border bg-slate-50 p-4">
-                      <div className="h-12 w-12 shrink-0 rounded-xl bg-slate-200" />
-                      <div className="flex-1 space-y-2">
-                        <div className="h-4 w-2/3 rounded bg-slate-200" />
-                        <div className="h-3 w-1/2 rounded bg-slate-200" />
-                        <div className="h-3 w-4/5 rounded bg-slate-200" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : servicesError ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-8 text-center" role="alert">
-                  <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-danger" aria-hidden />
-                  <p className="mb-4 text-danger">{servicesError}</p>
-                  <Button variant="danger" onClick={() => window.location.reload()}>
-                    Retry
-                  </Button>
-                </div>
-              ) : services.length === 0 ? (
-                <EmptyState
-                  title="No services are available right now."
-                  description="Please try again later or contact support."
-                />
-              ) : filteredServices.length === 0 ? (
-                <EmptyState
-                  title="No services match these filters."
-                  action={
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        setServiceSearch("")
-                        setSelectedCategory("all")
-                        setPriceFilter("all")
-                        setSortBy("relevance")
-                        setShowAllServices(false)
-                      }}
-                    >
-                      Clear filters
-                    </Button>
-                  }
-                />
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {visibleServices.map((service) => {
-                    const isSelected = selectedServices.includes(service.id)
-                    return (
-                      <div
-                        key={service.id}
-                        onClick={() => handleServiceToggle(service.id)}
-                        className={cn(
-                          "flex cursor-pointer flex-col gap-2 rounded-xl border p-4 transition-colors",
-                          isSelected ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border bg-surface hover:border-slate-300"
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <h3 className="text-base font-semibold text-navy">{service.name}</h3>
-                          <span className="shrink-0 text-sm font-semibold text-accent">
-                            {service.price || `From INR ${getNumericPrice(service)}`}
-                          </span>
-                        </div>
-                        {service.description && <p className="text-sm text-slate-600">{service.description}</p>}
-                        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            aria-pressed={isSelected}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleServiceToggle(service.id)
-                            }}
-                            leftIcon={isSelected ? <Check className="h-4 w-4" aria-hidden /> : undefined}
-                          >
-                            {isSelected ? "Selected" : "Select"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={addingItemByService[service.id]}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleAddToCart(service.id)
-                            }}
-                          >
-                            {!isLoggedIn ? "Sign in to add" : addingItemByService[service.id] ? "Adding..." : "Add to cart"}
-                          </Button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-
-              {!servicesLoading && filteredServices.length > 12 && (
-                <div className="mt-4 text-center">
-                  <Button variant="secondary" onClick={() => setShowAllServices((prev) => !prev)}>
-                    {showAllServices ? "Show fewer services" : `Show all ${filteredServices.length} services`}
-                  </Button>
-                </div>
-              )}
-            </Card>
-
-            {/* Pickup Information */}
-            <Card>
-              <h2 className="mb-4 text-xl font-semibold text-navy">Pickup Information</h2>
-              <div className="grid gap-4">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+        <div className="space-y-6">
+          {/* Service Selection */}
+          <Card>
+            <h2 className="mb-4 text-xl font-semibold text-navy">Select Services</h2>
+            <div className="mb-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
                 <Input
                   type="text"
-                  label="Pickup Address *"
-                  name="pickupAddress"
-                  value={formData.pickupAddress}
-                  onChange={handleInputChange}
-                  placeholder="Enter your pickup address"
-                  required
+                  aria-label="Search services"
+                  leftIcon={<Search className="h-4 w-4" aria-hidden />}
+                  placeholder="Search services"
+                  value={serviceSearch}
+                  onChange={(e) => setServiceSearch(e.target.value)}
                 />
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Input
-                    type="date"
-                    label="Pickup Date *"
-                    name="pickupDate"
-                    value={formData.pickupDate}
-                    onChange={handleInputChange}
-                    required
-                  />
-                  <Select
-                    label="Pickup Time *"
-                    name="pickupTime"
-                    value={formData.pickupTime}
-                    onChange={(e) => handleInputChange(e as any)}
-                    required
-                  >
-                    <option value="">Select time</option>
-                    <option value="08:00">8:00 AM</option>
-                    <option value="09:00">9:00 AM</option>
-                    <option value="10:00">10:00 AM</option>
-                    <option value="11:00">11:00 AM</option>
-                    <option value="12:00">12:00 PM</option>
-                    <option value="13:00">1:00 PM</option>
-                    <option value="14:00">2:00 PM</option>
-                    <option value="15:00">3:00 PM</option>
-                    <option value="16:00">4:00 PM</option>
-                    <option value="17:00">5:00 PM</option>
-                  </Select>
-                </div>
+                <Select aria-label="Sort services" value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)}>
+                  <option value="recommended">Sort: Recommended</option>
+                  <option value="price-asc">Price: Low to High</option>
+                  <option value="price-desc">Price: High to Low</option>
+                  <option value="name-asc">Name: A to Z</option>
+                </Select>
               </div>
-            </Card>
+              <nav aria-label="Service groups" className="flex flex-wrap gap-2">
+                {SERVICE_GROUPS.map((g) => (
+                  <a
+                    key={g.key}
+                    href={`#${g.key}`}
+                    className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-slate-700 hover:border-primary hover:text-primary"
+                  >
+                    {g.title}
+                  </a>
+                ))}
+              </nav>
+            </div>
 
-            {/* Delivery Information */}
-            <Card>
-              <h2 className="mb-4 text-xl font-semibold text-navy">Delivery Information</h2>
+            {servicesLoading ? (
+              <div className="grid gap-3 sm:grid-cols-2" aria-busy="true">
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <div key={index} className="h-28 animate-pulse rounded-xl border border-border bg-slate-50" />
+                ))}
+              </div>
+            ) : servicesError ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-8 text-center" role="alert">
+                <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-danger" aria-hidden />
+                <p className="mb-4 text-danger">{servicesError}</p>
+                <Button variant="danger" onClick={() => window.location.reload()}>Retry</Button>
+              </div>
+            ) : services.length === 0 ? (
+              <EmptyState title="No services are available right now." description="Please try again later or contact support." />
+            ) : matchCount === 0 && serviceSearch ? (
+              <EmptyState
+                title="No services match your search."
+                action={<Button variant="secondary" size="sm" onClick={() => setServiceSearch("")}>Clear search</Button>}
+              />
+            ) : (
+              <div className="space-y-8">
+                {grouped.map(({ group, items }, gi) => {
+                  const isCommercial = group.key === "commercial"
+                  if (!isCommercial && items.length === 0) return null
+                  if (isCommercial && serviceSearch) return null
+                  return (
+                    <section key={group.key} id={group.key} className="scroll-mt-24" aria-labelledby={`${group.key}-title`}>
+                      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                        <h3 id={`${group.key}-title`} className="text-lg font-semibold text-navy">
+                          <span className="mr-2 font-mono text-xs text-slate-400">{String(gi + 1).padStart(2, "0")}</span>
+                          {group.title}
+                        </h3>
+                        {group.startingAt && <span className="text-sm font-semibold text-sky-700">Starting at {group.startingAt}</span>}
+                      </div>
+                      <p className="mb-3 text-sm text-slate-600">{group.blurb}</p>
+
+                      {isCommercial ? (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-600" aria-hidden>
+                              <Building2 className="h-5 w-5" />
+                            </span>
+                            <p className="text-sm text-slate-700">Commercial laundry is quoted per business. Tell us what you need.</p>
+                          </div>
+                          <Link href="/contact" className={buttonStyles({ variant: "secondary", size: "sm" })}>Request a quote</Link>
+                        </div>
+                      ) : (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          {items.map((service) => {
+                            const qty = cart[service.id] || 0
+                            return (
+                              <div
+                                key={service.id}
+                                className={cn(
+                                  "flex flex-col gap-2 rounded-xl border p-4 transition-colors",
+                                  qty > 0 ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border bg-surface hover:border-slate-300"
+                                )}
+                              >
+                                <div className="flex items-start justify-between gap-3">
+                                  <h4 className="text-base font-semibold text-navy">{service.name}</h4>
+                                  <span className="shrink-0 text-sm font-semibold text-sky-700">{priceLabel(service)}</span>
+                                </div>
+                                {service.description && <p className="text-sm text-slate-600">{service.description}</p>}
+                                <div className="mt-auto pt-1">
+                                  {qty === 0 ? (
+                                    <Button size="sm" onClick={() => addToCart(service.id)} leftIcon={<Plus className="h-4 w-4" aria-hidden />}>
+                                      Add to cart
+                                    </Button>
+                                  ) : (
+                                    <div className="inline-flex items-center gap-2" role="group" aria-label={`${service.name} quantity`}>
+                                      <Button size="sm" variant="secondary" aria-label={`Remove one ${service.name}`} onClick={() => setQty(service.id, qty - 1)}>
+                                        <Minus className="h-4 w-4" aria-hidden />
+                                      </Button>
+                                      <span className="min-w-8 text-center text-sm font-semibold tabular-nums text-navy" aria-live="polite">{qty}</span>
+                                      <Button size="sm" variant="secondary" aria-label={`Add one more ${service.name}`} onClick={() => setQty(service.id, qty + 1)}>
+                                        <Plus className="h-4 w-4" aria-hidden />
+                                      </Button>
+                                      <span className="ml-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                                        <Check className="h-3.5 w-3.5" aria-hidden /> In cart
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  )
+                })}
+              </div>
+            )}
+          </Card>
+
+          {/* Pickup */}
+          <Card>
+            <h2 className="mb-4 text-xl font-semibold text-navy">Pickup Information</h2>
+            <div className="grid gap-4">
+              {savedAddresses.length > 0 && (
+                <Select
+                  label="Use a saved address"
+                  value=""
+                  onChange={(e) => {
+                    const a = savedAddresses.find((x) => x.id === e.target.value)
+                    if (a) setDetails((d) => ({ ...d, street: a.street, city: a.city, state: a.state, pincode: a.zipCode }))
+                  }}
+                >
+                  <option value="">Choose a saved address…</option>
+                  {savedAddresses.map((a) => (
+                    <option key={a.id} value={a.id}>{`${a.street}, ${a.city} ${a.zipCode}`}</option>
+                  ))}
+                </Select>
+              )}
               <Input
                 type="text"
-                label="Delivery Address"
-                name="deliveryAddress"
-                value={formData.deliveryAddress}
-                onChange={handleInputChange}
-                placeholder="Same as pickup address or enter different address"
-                hint="Leave blank to use the same address as pickup"
+                label="Pickup Address *"
+                name="street"
+                value={details.street}
+                onChange={(e) => setField("street", e.target.value)}
+                placeholder="House / flat no., street, area"
+                autoComplete="street-address"
               />
-            </Card>
-
-            {/* Special Instructions */}
-            <Card>
-              <h2 className="mb-4 text-xl font-semibold text-navy">Special Instructions</h2>
-              <label htmlFor="specialInstructions" className="mb-1.5 block text-sm font-medium text-navy">
-                Additional Notes (Optional)
-              </label>
-              <textarea
-                id="specialInstructions"
-                name="specialInstructions"
-                value={formData.specialInstructions}
-                onChange={handleInputChange}
-                placeholder="Any special care instructions, stain details, or other notes..."
-                rows={4}
-                className={cn(textareaClass, "resize-y")}
-              />
-            </Card>
-          </div>
-
-          {/* Summary */}
-          <aside className="lg:sticky lg:top-24">
-            <Card>
-              <h2 className="mb-3 text-xl font-semibold text-navy">Booking Summary</h2>
-              {selectedList.length === 0 ? (
-                <p className="text-sm text-slate-500">No services selected yet.</p>
-              ) : (
-                <ul className="mb-3 divide-y divide-border text-sm">
-                  {selectedList.map((service) => (
-                    <li key={service.id} className="flex items-start justify-between gap-3 py-2">
-                      <span className="text-navy">{service.name}</span>
-                      <span className="shrink-0 text-slate-600">
-                        {service.price || `From INR ${getNumericPrice(service)}`}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="mb-4 flex items-center justify-between text-sm">
-                <span className="text-slate-600">Services selected</span>
-                <Badge tone="primary">{selectedServices.length}</Badge>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Input type="text" label="City *" name="city" value={details.city} onChange={(e) => setField("city", e.target.value)} autoComplete="address-level2" />
+                <Input type="text" label="State *" name="state" value={details.state} onChange={(e) => setField("state", e.target.value)} autoComplete="address-level1" />
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  label="Pincode *"
+                  name="pincode"
+                  value={details.pincode}
+                  onChange={(e) => setField("pincode", e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="500034"
+                  autoComplete="postal-code"
+                />
               </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Input type="date" label="Pickup Date *" name="pickupDate" min={todayISO()} value={details.pickupDate} onChange={(e) => setField("pickupDate", e.target.value)} />
+                <Select label="Pickup Time *" name="pickupTime" value={details.pickupTime} onChange={(e) => setField("pickupTime", e.target.value)}>
+                  <option value="">Select time</option>
+                  {TIME_SLOTS.map((t) => (
+                    <option key={t} value={t}>{timeLabel(t)}</option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          </Card>
 
-              {isLoggedIn ? (
-                <div>
-                  <Button type="submit" size="lg" className="w-full">
-                    Book Now
-                  </Button>
-                  <p className="mt-3 text-center text-sm text-slate-500">
-                    You will receive a confirmation email with tracking details
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-                    <strong>Note:</strong> You need to sign in or create an account to complete your booking.
-                  </div>
-                  <div className="flex flex-wrap justify-center gap-3">
-                    <Link href="/auth/signup" className={buttonStyles({ variant: "primary", size: "md" })}>
-                      Sign Up to Book
-                    </Link>
-                    <Link href="/auth/signin" className={buttonStyles({ variant: "secondary", size: "md" })}>
-                      Sign In
-                    </Link>
-                  </div>
-                </div>
+          {/* Delivery */}
+          <Card>
+            <h2 className="mb-4 text-xl font-semibold text-navy">Delivery Information</h2>
+            <label className="flex cursor-pointer items-start gap-3 text-sm text-navy">
+              <input
+                type="checkbox"
+                name="sameAsPickup"
+                checked={details.sameAsPickup}
+                onChange={(e) => setField("sameAsPickup", e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-primary"
+              />
+              <span>
+                <span className="font-medium">Same as pickup address</span>
+                <span className="block text-slate-500">We&apos;ll deliver your clothes back to the address you entered above.</span>
+              </span>
+            </label>
+            {!details.sameAsPickup && (
+              <div className="mt-4">
+                <Input
+                  type="text"
+                  label="Delivery Address *"
+                  name="deliveryAddress"
+                  value={details.deliveryAddress}
+                  onChange={(e) => setField("deliveryAddress", e.target.value)}
+                  placeholder="House / flat no., street, area, pincode"
+                />
+              </div>
+            )}
+          </Card>
+
+          {/* Payment */}
+          <Card>
+            <h2 className="mb-4 text-xl font-semibold text-navy">Payment</h2>
+            <div className="space-y-3" role="radiogroup" aria-label="Payment method">
+              {([
+                { value: "COD", title: "Pay on delivery", desc: "Pay by cash or UPI when your clothes are delivered.", enabled: true },
+                { value: "ONLINE", title: "Pay online", desc: "UPI, cards and net banking.", enabled: Boolean(paymentMethods?.online) },
+              ] as const)
+                .filter((m) => m.enabled)
+                .map((m) => (
+                  <label
+                    key={m.value}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm transition-colors",
+                      details.paymentMethod === m.value ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border bg-surface hover:border-slate-300"
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value={m.value}
+                      checked={details.paymentMethod === m.value}
+                      onChange={() => setField("paymentMethod", m.value)}
+                      className="mt-0.5 h-4 w-4 border-border text-primary focus:ring-primary"
+                    />
+                    <span>
+                      <span className="font-medium text-navy">{m.title}</span>
+                      <span className="block text-slate-500">{m.desc}</span>
+                    </span>
+                  </label>
+                ))}
+              {paymentMethods && !paymentMethods.online && (
+                <p className="text-xs text-slate-500">Online payment (UPI / cards) is coming soon.</p>
               )}
-            </Card>
-          </aside>
+            </div>
+          </Card>
+
+          {/* Special Instructions */}
+          <Card>
+            <h2 className="mb-4 text-xl font-semibold text-navy">Special Instructions</h2>
+            <label htmlFor="specialInstructions" className="mb-1.5 block text-sm font-medium text-navy">
+              Additional Notes (Optional)
+            </label>
+            <textarea
+              id="specialInstructions"
+              name="specialInstructions"
+              value={details.specialInstructions}
+              onChange={(e) => setField("specialInstructions", e.target.value)}
+              placeholder="Any special care instructions, stain details, or other notes..."
+              rows={4}
+              className={cn(textareaClass, "resize-y")}
+            />
+          </Card>
         </div>
-      </form>
+
+        {/* Summary */}
+        <aside className="lg:sticky lg:top-24">
+          <Card>
+            <h2 className="mb-3 text-xl font-semibold text-navy">Your Cart</h2>
+            {cartLines.length === 0 ? (
+              <p className="text-sm text-slate-500">Your cart is empty. Add a service to get started.</p>
+            ) : (
+              <ul className="mb-3 divide-y divide-border text-sm">
+                {cartLines.map(({ service, qty }) => (
+                  <li key={service.id} className="flex items-start justify-between gap-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="font-medium text-navy">{service.name}</p>
+                      <p className="text-xs text-slate-500">{priceLabel(service)} × {qty}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="tabular-nums text-slate-700">₹{(priceOf(service) * qty).toLocaleString("en-IN")}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${service.name}`}
+                        onClick={() => setQty(service.id, 0)}
+                        className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-danger"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mb-1 flex items-center justify-between text-sm">
+              <span className="text-slate-600">Items</span>
+              <Badge tone="primary">{cartCount}</Badge>
+            </div>
+            <div className="mb-4 flex items-center justify-between border-t border-border pt-3">
+              <span className="text-sm font-medium text-navy">Estimated total</span>
+              <span className="text-lg font-bold tabular-nums text-navy">₹{estimate.toLocaleString("en-IN")}</span>
+            </div>
+            {hasPerKg && <p className="-mt-2 mb-3 text-xs text-slate-500">Per-kg items are billed on the weight confirmed at pickup.</p>}
+
+            {formError && (
+              <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-danger">{formError}</div>
+            )}
+
+            {showAuthPrompt && !isCustomer && (
+              <div role="status" className="mb-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+                <p className="font-semibold">Almost done!</p>
+                <p className="mt-1">Sign in or create an account to confirm your order. Your cart and pickup details are saved.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link href={`/auth/signin?next=${authNext}`} className={buttonStyles({ variant: "primary", size: "sm" })}>Sign In</Link>
+                  <Link href={`/auth/signup?next=${authNext}`} className={buttonStyles({ variant: "secondary", size: "sm" })}>Create Account</Link>
+                </div>
+              </div>
+            )}
+
+            <Button type="button" size="lg" className="w-full" loading={placing} onClick={handlePlaceOrder} disabled={placing || status === "loading"}>
+              Place Order
+            </Button>
+            <p className="mt-3 text-center text-sm text-slate-500">
+              {isCustomer ? "You'll be able to track your order from your account." : "You only need to sign in at this final step."}
+            </p>
+          </Card>
+        </aside>
+      </div>
     </div>
   )
 
-  // If user is logged in, wrap with CustomerDashboardLayout
-  if (isLoggedIn) {
+  // Signed-in customers get the customer layout (sidebar); guests see the standalone public page.
+  if (isCustomer) {
     return (
-      <CustomerDashboardLayout 
-        currentPage="book-service" 
-        userEmail={userInfo.email} 
-        userName={userInfo.name}
-      >
+      <CustomerDashboardLayout currentPage="book-service" userEmail={session?.user?.email || ""} userName={userName}>
         {bookingForm}
       </CustomerDashboardLayout>
     )
   }
 
-  // If not logged in, show standalone page
-  return (
-    <div className="min-h-screen bg-background">
-      {/* Header is provided globally via src/components/Header and included in layout.tsx */}
-      {bookingForm}
-    </div>
-  )
+  return <div className="min-h-screen bg-background">{bookingForm}</div>
 }

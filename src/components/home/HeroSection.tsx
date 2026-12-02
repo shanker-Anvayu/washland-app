@@ -218,8 +218,8 @@ export default function HeroSection() {
               </Link>
             </Magnetic>
             <Magnetic className="hero-cta">
-              <Link href="/pricing" className={buttonStyles({ variant: "outlineLight", size: "lg", className: "h-14 border-white/30 bg-white/5 px-8 text-base backdrop-blur" })}>
-                Explore Pricing
+              <Link href="/#services" className={buttonStyles({ variant: "outlineLight", size: "lg", className: "h-14 border-white/30 bg-white/5 px-8 text-base backdrop-blur" })}>
+                Our Services
                 <ArrowRight className="ml-2 h-5 w-5" aria-hidden />
               </Link>
             </Magnetic>

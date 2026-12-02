@@ -101,7 +101,7 @@ export function Plans() {
   )
 
   return (
-    <section ref={ref} className="relative overflow-hidden bg-[#F4F8FC] py-20 text-[#0F172A] sm:py-28" aria-labelledby="plans-heading">
+    <section ref={ref} className="relative overflow-hidden bg-[#F4F8FC] py-20 text-[#0F172A] sm:py-28" id="plans" aria-labelledby="plans-heading">
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeader
           id="plans-heading"

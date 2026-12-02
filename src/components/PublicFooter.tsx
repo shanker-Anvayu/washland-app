@@ -56,7 +56,6 @@ export default function PublicFooter() {
           <div>
             <h4 className="mb-4 text-sm font-semibold uppercase tracking-wide text-white">Company</h4>
             <ul className="space-y-2 text-sm">
-              <li><Link href="/pricing" className="text-slate-400 transition-colors hover:text-white">Pricing</Link></li>
               <li><Link href="/locations" className="text-slate-400 transition-colors hover:text-white">Locations</Link></li>
               <li><Link href="/contact" className="text-slate-400 transition-colors hover:text-white">Contact</Link></li>
             </ul>

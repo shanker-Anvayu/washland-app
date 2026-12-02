@@ -8,11 +8,25 @@ const catalog = [
     description: "Regular laundry services for daily wear. Good candidate for recurring plans.",
     services: [
       {
-        name: "Wash & Fold",
+        name: "Wash & Fold (per kg)",
         basePrice: 79,
         serviceType: "PER_KG",
-        notes: "Basic laundry",
+        notes: "Everyday laundry washed, dried and folded, priced by weight.",
         futureTags: ["everyday", "subscription_candidate"],
+      },
+      {
+        name: "Wash & Fold (per piece)",
+        basePrice: 20,
+        serviceType: "PER_PIECE",
+        notes: "Everyday clothes washed, dried and neatly folded.",
+        futureTags: ["everyday", "headline"],
+      },
+      {
+        name: "Wash & Iron (per piece)",
+        basePrice: 25,
+        serviceType: "PER_PIECE",
+        notes: "Washed and steam-pressed, ready to wear.",
+        futureTags: ["everyday", "headline"],
       },
       {
         name: "Wash, Iron & Fold",
@@ -48,6 +62,7 @@ const catalog = [
     name: "Formal Wear & Office Wear",
     description: "Per-piece formal and office wear services.",
     services: [
+      { name: "Dry Cleaning (per piece)", basePrice: 50, serviceType: "PER_PIECE_PREMIUM", notes: "Everyday wear, traditional outfits (sarees, lehengas, kurtas, sherwanis, suits) and household items (curtains, blankets, bed sheets, duvets).", futureTags: ["formal", "headline"] },
       { name: "Shirt - Wash & Iron", basePrice: 59, serviceType: "PER_PIECE", notes: "", futureTags: ["formal"] },
       { name: "Shirt - Dry Clean", basePrice: 89, serviceType: "PER_PIECE_PREMIUM", notes: "Premium finish", futureTags: ["formal", "premium"] },
       { name: "Trousers - Wash & Iron", basePrice: 69, serviceType: "PER_PIECE", notes: "", futureTags: ["formal"] },

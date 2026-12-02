@@ -44,29 +44,11 @@ export default function NewStorePage() {
     setReady(true)
   }, [router])
 
-  useEffect(() => {
-    if (ready) {
-      fetchFranchises()
-    }
-  }, [ready])
-
   function handleSignOut() {
     localStorage.removeItem('userRole')
     localStorage.removeItem('userEmail')
     window.dispatchEvent(new CustomEvent('auth:session', { detail: null }))
     router.push('/')
-  }
-
-  const fetchFranchises = async () => {
-    try {
-      const response = await fetch('/api/admin/franchises')
-      if (response.ok) {
-        const data = await response.json()
-        setFranchises(data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch franchises:', error)
-    }
   }
 
   const handleInputChange = (field: string, value: string) => {

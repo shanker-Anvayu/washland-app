@@ -80,13 +80,11 @@ export default function WashlandDashboard() {
         })
       } else {
         // Fallback: fetch individual endpoints
-        const [franchisesRes, storesRes, ordersRes] = await Promise.all([
-          fetch('/api/admin/franchises'),
+        const [storesRes, ordersRes] = await Promise.all([
           fetch('/api/admin/stores'),
           fetch('/api/admin/orders?status=IN_PROGRESS,CONFIRMED,READY_FOR_PICKUP,PENDING')
         ])
 
-        const franchises = franchisesRes.ok ? await franchisesRes.json() : []
         const stores = storesRes.ok ? await storesRes.json() : []
         const orders = ordersRes.ok ? await ordersRes.json() : []
 
@@ -94,7 +92,7 @@ export default function WashlandDashboard() {
         const revenue = orders.reduce((sum: number, order: any) => sum + (order.totalAmount || 0), 0)
 
         setDashboardStats({
-          totalFranchises: franchises.length || 0,
+          totalFranchises: 0,
           totalStores: stores.length || 0,
           activeOrders: orders.length || 0,
           totalRevenue: `₹${revenue.toLocaleString('en-IN')}`
@@ -228,13 +226,6 @@ export default function WashlandDashboard() {
             ))
           ) : (
             <>
-              <StatCard
-                title="Total Franchises"
-                value={dashboardStats.totalFranchises.toString()}
-                change={dashboardStats.totalFranchises > 0 ? `${dashboardStats.totalFranchises} active` : "No franchises yet"}
-                color="#10b981"
-                icon={<FranchiseIcon />}
-              />
               <StatCard
                 title="Total Stores"
                 value={dashboardStats.totalStores.toString()}

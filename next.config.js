@@ -3,6 +3,11 @@ const nextConfig = {
   // Hero photo is served at quality 90 (Next 16 only allows listed qualities)
   images: { qualities: [75, 90] },
 
+  // The standalone Pricing page was removed; keep old links/bookmarks working.
+  async redirects() {
+    return [{ source: '/pricing', destination: '/#services', permanent: false }];
+  },
+
   // PWA configuration
   async headers() {
     return [

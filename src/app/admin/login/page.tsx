@@ -37,7 +37,10 @@ export default function AdminLoginPage() {
       const response = await fetch('/api/public/stores')
       if (response.ok) {
         const storesData = await response.json()
-        setStores(storesData)
+        const list = Array.isArray(storesData) ? storesData : []
+        setStores(list)
+        // Single-store business: pre-select it so staff don't have to.
+        if (list.length === 1) setStoreId(list[0].id)
       } else {
         console.error('Failed to fetch stores')
         toast.error('Error', 'Failed to load stores. Please refresh the page.')
@@ -185,7 +188,7 @@ export default function AdminLoginPage() {
               </option>
               {stores.map(store => (
                 <option key={store.id} value={store.id}>
-                  {store.name} — {store.city}, {store.state} ({store.franchise?.name || 'No Franchise'})
+                  {store.name} — {store.city}, {store.state}
                 </option>
               ))}
             </select>

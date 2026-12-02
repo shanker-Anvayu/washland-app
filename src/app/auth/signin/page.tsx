@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { signIn, getSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
@@ -8,6 +8,7 @@ import PhoneOtp, { type OtpVerified } from '@/components/otp/PhoneOtp'
 import { AuthCard, AuthAlert } from "@/components/auth/AuthCard"
 import { Button, Input, cn } from "@/components/ui"
 import { Mail, Lock } from "lucide-react"
+import { readSafeNext } from "@/lib/safe-next"
 
 export default function SignInPage() {
   const [email, setEmail] = useState("")
@@ -18,6 +19,8 @@ export default function SignInPage() {
   const [method, setMethod] = useState<'password' | 'otp'>('password')
   const [mobile, setMobile] = useState("")
   const [otp, setOtp] = useState<OtpVerified | null>(null)
+  const [nextPath, setNextPath] = useState<string | null>(null)
+  useEffect(() => setNextPath(readSafeNext()), [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -71,7 +74,7 @@ export default function SignInPage() {
               router.push("/admin/dashboard")
               break
             case "CUSTOMER":
-              router.push("/customer/dashboard")
+              router.push(nextPath || "/customer/dashboard")
               break
             case "RIDER":
               router.push("/rider/dashboard")
@@ -99,7 +102,7 @@ export default function SignInPage() {
       footer={
         <>
           Don&apos;t have an account?{" "}
-          <Link href="/auth/signup" className="font-medium text-primary hover:text-primary-hover">
+          <Link href={nextPath ? `/auth/signup?next=${encodeURIComponent(nextPath)}` : "/auth/signup"} className="font-medium text-primary hover:text-primary-hover">
             Create one — it only takes a minute
           </Link>
         </>

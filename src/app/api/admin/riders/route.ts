@@ -47,19 +47,12 @@ export async function GET(request: NextRequest) {
         isAvailableFilter = false
       }
 
-      // Get all active riders
+      // Get all active riders. Riders are not tied to a store, and filtering store staff to riders who already
+      // handled an order here meant a new rider could never be assigned their first order.
       const riders = await prisma.user.findMany({
         where: {
           role: 'RIDER',
           isActive: true,
-          ...(scope.role === 'STORE_ADMIN'
-            ? {
-                OR: [
-                  { pickupOrders: { some: { storeId } } },
-                  { deliveryOrders: { some: { storeId } } }
-                ]
-              }
-            : {}),
           ...(isAvailableFilter !== undefined ? { isAvailable: isAvailableFilter } : {})
         },
         select: {

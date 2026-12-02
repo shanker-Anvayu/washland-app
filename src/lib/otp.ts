@@ -20,7 +20,15 @@ import { prisma } from "@/lib/prisma"
 import { isMsg91Configured, Msg91Error, msg91ResendOtp, msg91SendOtp, msg91VerifyOtp } from "@/lib/msg91"
 
 type Tx = Prisma.TransactionClient
-export type OtpMode = "msg91" | "mock" | "disabled"
+export type OtpMode = "msg91" | "mock" | "demo" | "disabled"
+
+/**
+ * Demo verification code, accepted ONLY when no SMS provider is configured in production (so the app
+ * can be demoed / used before MSG91 credentials exist). Never accepted for mobile-OTP LOGIN: a fixed code
+ * there would let anyone sign in as any customer by phone number. Set OTP_DEMO_MODE=off to disable.
+ */
+export const OTP_DEMO_CODE = "123456"
+const demoOrDisabled = (): OtpMode => ((process.env.OTP_DEMO_MODE || "").toLowerCase() === "off" ? "disabled" : "demo")
 
 const isProduction = () => process.env.NODE_ENV === "production"
 const num = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d)
@@ -40,10 +48,10 @@ export function otpConfig() {
 
 export function getOtpMode(): OtpMode {
   const requested = (process.env.OTP_PROVIDER || "").toLowerCase()
-  if (requested === "mock") return isProduction() ? "disabled" : "mock"
+  if (requested === "mock") return isProduction() ? demoOrDisabled() : "mock"
   if (requested === "msg91") return isMsg91Configured() ? "msg91" : "disabled"
   if (isMsg91Configured()) return "msg91"
-  return isProduction() ? "disabled" : "mock"
+  return isProduction() ? demoOrDisabled() : "mock"
 }
 
 export class OtpError extends Error {
@@ -119,6 +127,9 @@ export interface StartResult {
 export async function startChallenge(input: { phone: string; purpose: OtpPurpose; ip: string; binding?: Binding; suppressed?: boolean }): Promise<StartResult> {
   const mode = getOtpMode()
   if (mode === "disabled") throw new OtpError(503, "OTP_UNAVAILABLE", "Phone verification is temporarily unavailable")
+  if (mode === "demo" && input.purpose === "LOGIN") {
+    throw new OtpError(503, "OTP_UNAVAILABLE", "Mobile OTP sign-in isn't available yet. Please sign in with your email and password.")
+  }
   const cfg = otpConfig()
 
   const challenge = await prisma.$transaction(async (tx) => {
@@ -153,6 +164,11 @@ export async function startChallenge(input: { phone: string; purpose: OtpPurpose
 }
 
 async function deliver(ch: OtpChallenge, kind: "send" | "resend"): Promise<string | undefined> {
+  if (ch.provider === "demo") {
+    // No SMS is sent; the fixed demo code is verified against a salted hash like any other code.
+    await prisma.otpChallenge.update({ where: { id: ch.id }, data: { codeHash: ch.suppressed || ch.purpose === "LOGIN" ? null : hashCode(ch.id, OTP_DEMO_CODE) } })
+    return undefined
+  }
   if (ch.provider === "mock") {
     if (isProduction()) throw new OtpError(503, "OTP_UNAVAILABLE", "Phone verification is temporarily unavailable")
     const code = String(crypto.randomInt(100000, 1000000)) // random per challenge, never hardcoded
@@ -195,7 +211,7 @@ export async function resendChallenge(input: { challengeId: unknown; ip: string;
     await tx.otpChallenge.update({ where: { id: ch.id }, data: { resendCount: { increment: 1 }, lastSentAt: new Date() } })
   })
   const devCode = await deliver(ch, "resend")
-  return { challengeId: ch.id, resendAfterSeconds: cfg.resendCooldownSeconds, mode: ch.provider as "msg91" | "mock", ...(devCode ? { devCode } : {}) }
+  return { challengeId: ch.id, resendAfterSeconds: cfg.resendCooldownSeconds, mode: ch.provider as "msg91" | "mock" | "demo", ...(devCode ? { devCode } : {}) }
 }
 
 /** Verify a code. On success returns a one-time token bound to purpose + phone (+ binding). */
@@ -215,7 +231,7 @@ export async function verifyChallenge(input: { challengeId: unknown; code: unkno
 
   let valid = false
   if (!ch.suppressed && /^\d{4,8}$/.test(code)) {
-    if (ch.provider === "mock") {
+    if (ch.provider === "mock" || ch.provider === "demo") {
       valid = Boolean(ch.codeHash) && safeEq(ch.codeHash as string, hashCode(ch.id, code))
     } else {
       try {
@@ -260,7 +276,9 @@ export async function consumeVerificationToken(tx: Tx, input: { token: unknown; 
     verifiedAt: { not: null },
     consumedAt: null,
     tokenExpiresAt: { gt: new Date() },
-    ...(isProduction() ? { provider: { not: "mock" } } : {}),
+    ...(isProduction() || input.purpose === "LOGIN"
+      ? { provider: { notIn: [...(isProduction() ? ["mock"] : []), ...(input.purpose === "LOGIN" ? ["demo"] : [])] } }
+      : {}),
     ...(input.purpose === "WALK_IN" ? { employeeId: b.employeeId ?? "__none__", storeId: b.storeId ?? "__none__" } : {}),
     ...(input.purpose === "PHONE_CHANGE" ? { userId: b.userId ?? "__none__" } : {}),
   }

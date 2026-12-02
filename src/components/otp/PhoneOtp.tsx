@@ -133,6 +133,11 @@ export default function PhoneOtp({ phone, purpose, storeId, verified, onVerified
         </div>
       ) : (
         <div className="mt-2 rounded-lg border border-border bg-background p-3">
+          {mode === "demo" && (
+            <div data-testid="otp-demo-note" className="mb-2.5 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-800">
+              Demo mode: SMS verification isn&apos;t live yet, so no text message is sent. Enter code <strong>123456</strong> to continue.
+            </div>
+          )}
           {mode === "mock" && (
             <div data-testid="otp-mock-banner" className="mb-2.5 rounded-md border border-amber-500 bg-amber-100 px-2.5 py-2 text-xs text-amber-800">
               DEVELOPMENT MOCK SMS — no SMS was sent.{" "}

@@ -154,7 +154,7 @@ export default function CustomerSubscriptionsPage() {
             <h1 className="text-2xl font-bold text-navy sm:text-3xl">My Subscriptions</h1>
             <p className="mt-1 text-sm text-slate-500">Track plan status, renewals, and cancellations.</p>
           </div>
-          <Link href="/pricing" className={buttonStyles({ variant: "primary" })}>
+          <Link href="/#plans" className={buttonStyles({ variant: "primary" })}>
             Browse Plans
           </Link>
         </div>
@@ -172,7 +172,7 @@ export default function CustomerSubscriptionsPage() {
             title="You do not have any subscriptions yet."
             icon={<CreditCard className="h-6 w-6" />}
             action={
-              <Link href="/pricing" className={buttonStyles({ variant: "primary" })}>
+              <Link href="/#plans" className={buttonStyles({ variant: "primary" })}>
                 Browse Plans
               </Link>
             }

@@ -103,22 +103,10 @@ export default function DashboardSidebar({
         },
         {
           label: 'Reports',
-          href: '/washland/reports',
+          href: '/washland/orders/analytics',
           icon: <ReportsIcon />,
           children: [
-            { label: 'Business Analytics', href: '/washland/reports', icon: <AnalyticsIcon /> },
-            { label: 'Financial Reports', href: '/washland/reports/financial', icon: <FinanceIcon /> },
-            { label: 'Customer Reports', href: '/washland/reports/customers', icon: <CustomersIcon /> }
-          ]
-        },
-        {
-          label: 'Settings',
-          href: '/washland/settings',
-          icon: <SettingsIcon />,
-          children: [
-            { label: 'General Settings', href: '/washland/settings', icon: <SettingsIcon /> },
-            { label: 'Payment Settings', href: '/washland/settings/payments', icon: <PaymentIcon /> },
-            { label: 'Notification Settings', href: '/washland/settings/notifications', icon: <NotificationIcon /> }
+            { label: 'Business Analytics', href: '/washland/orders/analytics', icon: <AnalyticsIcon /> }
           ]
         }
       ]
@@ -173,7 +161,7 @@ export default function DashboardSidebar({
     return [
       {
         label: 'Dashboard',
-        href: '/dashboard',
+        href: '/',
         icon: <DashboardIcon />
       }
     ]
