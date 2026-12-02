@@ -215,11 +215,12 @@ export default function Header() {
   const logo = (
     <Link
       href="/"
-      className={cn('flex shrink-0 items-center', dark && 'rounded-full bg-white px-4 py-1.5 shadow-sm')}
+      className={cn('flex shrink-0 items-center', dark && 'rounded-full bg-white px-3 py-1.5 shadow-sm ring-1 ring-white/20 shadow-[0_0_18px_rgba(56,189,248,0.28)]')}
       aria-label="Washland home"
     >
-      {/* 706x353 source: rendered at 2x the displayed size so it stays sharp on high-DPI screens */}
-      <Image src="/logo.png" alt="Washland Logo" width={240} height={120} sizes="(min-width: 640px) 176px, 144px" quality={95} className={cn('w-auto', dark ? 'h-10 sm:h-12' : 'h-11 sm:h-12')} priority />
+      {/* logo-trimmed.png is the artwork cropped to its bounds (the original had ~50% empty canvas), so it fills the pill.
+          Served as-is (no re-encode) so it stays crisp on retina screens. */}
+      <Image src="/logo-trimmed.png" alt="Washland Logo" width={690} height={188} unoptimized className={cn('w-auto', dark ? 'h-9 sm:h-[3.1rem]' : 'h-10 sm:h-12')} priority />
     </Link>
   )
 
