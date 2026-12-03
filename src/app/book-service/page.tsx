@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
-import { AlertTriangle, Building2, Check, Minus, Phone, Plus, Search, ShoppingCart, Trash2 } from "lucide-react"
+import { AlertTriangle, Building2, Check, Loader2, LocateFixed, Minus, Phone, Plus, Search, ShoppingCart, Trash2 } from "lucide-react"
 import CustomerDashboardLayout from "@/components/CustomerDashboardLayout"
 import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
 import { Badge, Button, Card, EmptyState, Input, Select, buttonStyles, cn } from "@/components/ui"
@@ -78,6 +78,8 @@ export default function BookServicePage() {
   const router = useRouter()
   const pageRef = useRef<HTMLDivElement>(null)
   const [fieldError, setFieldError] = useState<string | null>(null)
+  const [locating, setLocating] = useState(false)
+  const [locateMsg, setLocateMsg] = useState<string | null>(null)
   const { data: session, status } = useSession()
   const isCustomer = status === "authenticated" && session?.user?.role === "CUSTOMER"
   const userName = [session?.user?.firstName, session?.user?.lastName].filter(Boolean).join(" ") || "Customer"
@@ -290,6 +292,59 @@ export default function BookServicePage() {
     return null
   }
 
+  // Optional: fill the pickup address from the browser's location (reverse-geocoded with OpenStreetMap).
+  const useCurrentLocation = () => {
+    setLocateMsg(null)
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocateMsg("Location isn't available in this browser. Please type your address.")
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${latitude}&lon=${longitude}`,
+            { headers: { Accept: "application/json" } }
+          )
+          if (!res.ok) throw new Error("geocode failed")
+          const data = await res.json()
+          const a = data?.address || {}
+          const street = [a.house_number, a.road || a.pedestrian || a.footway, a.neighbourhood || a.suburb || a.residential]
+            .filter(Boolean)
+            .join(", ")
+          const city = a.city || a.town || a.village || a.city_district || a.county || a.state_district || ""
+          const pincode = String(a.postcode || "").replace(/[^0-9]/g, "").slice(0, 6)
+          if (!street && !city && !pincode) throw new Error("empty")
+          setFormError(null)
+          setFieldError(null)
+          setDetails((d) => ({
+            ...d,
+            street: street || data?.display_name?.split(",").slice(0, 3).join(",").trim() || d.street,
+            city: city || d.city,
+            state: a.state || d.state,
+            pincode: pincode || d.pincode,
+          }))
+          setLocateMsg("Location filled in. Please add your flat / house number if it's missing.")
+        } catch {
+          setLocateMsg("We couldn't work out the address from your location. Please type it in.")
+        } finally {
+          setLocating(false)
+        }
+      },
+      (err) => {
+        setLocating(false)
+        setLocateMsg(
+          err.code === err.PERMISSION_DENIED
+            ? "Location permission was denied. No problem, just type your address below."
+            : "We couldn't get your location. Please type your address below."
+        )
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    )
+  }
+
   // Smoothly bring the offending field into view, focus it and flash a highlight ring.
   const focusField = (name: string) => {
     const el = document.querySelector<HTMLElement>(`[name="${name}"]`)
@@ -326,16 +381,23 @@ export default function BookServicePage() {
     try {
       const json = async (res: Response) => res.json().catch(() => ({}))
 
-      const stores = await json(await fetch("/api/public/stores"))
+      // Independent lookups run in parallel instead of one after another.
+      router.prefetch("/customer/orders")
+      const [storesRes, cartRes, addrRes] = await Promise.all([
+        fetch("/api/public/stores"),
+        fetch("/api/customer/cart"),
+        fetch("/api/customer/addresses"),
+      ])
+      if (cartRes.status === 401) throw new Error("Please sign in again to place your order.")
+      const stores = await json(storesRes)
       const storeId = Array.isArray(stores) ? stores[0]?.id : null
       if (!storeId) throw new Error("No store is available right now. Please try again shortly.")
+      const existing = (await json(cartRes))?.cart?.items || []
+      const addrList: SavedAddress[] = (await json(addrRes))?.addresses || []
 
       // 1. Reset the server cart to exactly what is in this booking.
-      const cartRes = await fetch("/api/customer/cart")
-      if (cartRes.status === 401) throw new Error("Please sign in again to place your order.")
-      const existing = (await json(cartRes))?.cart?.items || []
-      for (const item of existing) await fetch(`/api/customer/cart/items/${item.id}`, { method: "DELETE" })
-      for (const line of cartLines) {
+      await Promise.all(existing.map((item: { id: string }) => fetch(`/api/customer/cart/items/${item.id}`, { method: "DELETE" })))
+      const addLine = async (line: (typeof cartLines)[number]) => {
         const r = await fetch("/api/customer/cart/items", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -343,20 +405,24 @@ export default function BookServicePage() {
         })
         if (!r.ok) throw new Error((await json(r)).error || `Could not add ${line.service.name} to your order.`)
       }
-      const sel = await fetch("/api/customer/cart/select-store", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storeId }),
-      })
-      if (!sel.ok) throw new Error((await json(sel)).error || "Could not prepare your order.")
+      // First add alone (it may create the cart), the rest together.
+      if (cartLines.length) await addLine(cartLines[0])
+      await Promise.all(cartLines.slice(1).map(addLine))
 
-      // 2. Pickup address: reuse an identical saved one, otherwise save it.
-      const addrList: SavedAddress[] = (await json(await fetch("/api/customer/addresses")))?.addresses || []
-      const same = addrList.find(
-        (a) => a.street.trim().toLowerCase() === details.street.trim().toLowerCase() && a.zipCode === details.pincode.trim()
-      )
-      let addressId = same?.id
-      if (!addressId) {
+      // 2. Pickup address: reuse an identical saved one, otherwise save it. Runs alongside store selection.
+      const selectStore = async () => {
+        const sel = await fetch("/api/customer/cart/select-store", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ storeId }),
+        })
+        if (!sel.ok) throw new Error((await json(sel)).error || "Could not prepare your order.")
+      }
+      const resolveAddress = async (): Promise<string> => {
+        const same = addrList.find(
+          (a) => a.street.trim().toLowerCase() === details.street.trim().toLowerCase() && a.zipCode === details.pincode.trim()
+        )
+        if (same) return same.id
         const created = await fetch("/api/customer/addresses", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -371,8 +437,9 @@ export default function BookServicePage() {
         })
         const body = await json(created)
         if (!created.ok || !body?.address?.id) throw new Error(body?.error || "Could not save your pickup address.")
-        addressId = body.address.id
+        return body.address.id
       }
+      const [, addressId] = await Promise.all([selectStore(), resolveAddress()])
 
       // 3. Checkout (the same idempotency key is reused if the attempt is retried).
       let idem = localStorage.getItem(IDEMPOTENCY_KEY)
@@ -403,13 +470,13 @@ export default function BookServicePage() {
 
       if (order.paymentRequired && order.orderId) {
         const outcome = await payWithRazorpay("ORDER", order.orderId)
-        window.location.href = `/customer/orders/${order.orderId}?payment=${outcome.status}`
+        router.push(`/customer/orders/${order.orderId}?payment=${outcome.status}`)
         return
       }
-      window.location.href = `/customer/orders/${order.orderId}`
+      // Keep the "Placing Order..." state until the order page takes over.
+      router.push(`/customer/orders/${order.orderId}`)
     } catch (err: any) {
       setFormError(err?.message || "We could not place your order. Please try again.")
-    } finally {
       setPlacing(false)
     }
   }
@@ -571,6 +638,17 @@ export default function BookServicePage() {
                   ))}
                 </Select>
               )}
+              <div className="relative">
+              <button
+                type="button"
+                onClick={useCurrentLocation}
+                disabled={locating}
+                data-testid="use-location"
+                className="absolute right-0 top-0 z-10 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-70"
+              >
+                {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <LocateFixed className="h-3.5 w-3.5" aria-hidden />}
+                {locating ? "Locating..." : "Use Current Location"}
+              </button>
               <Input
                 type="text"
                 label="Pickup Address *"
@@ -580,6 +658,8 @@ export default function BookServicePage() {
                 placeholder="House / flat no., street, area"
                 autoComplete="street-address"
               />
+              {locateMsg && <p role="status" className="mt-1 text-xs text-slate-500">{locateMsg}</p>}
+              </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input type="text" label="City *" name="city" value={details.city} onChange={(e) => setField("city", e.target.value)} autoComplete="address-level2" />
                 <Input type="text" label="State *" name="state" value={details.state} onChange={(e) => setField("state", e.target.value)} autoComplete="address-level1" />
@@ -746,7 +826,7 @@ export default function BookServicePage() {
             )}
 
             <Button type="button" size="lg" className="w-full" loading={placing} onClick={handlePlaceOrder} disabled={placing || status === "loading"}>
-              Place Order
+              {placing ? "Placing Order..." : "Place Order"}
             </Button>
             <p className="mt-3 text-center text-sm text-slate-500">
               {isCustomer ? "You'll be able to track your order from your account." : "You only need to sign in at this final step."}

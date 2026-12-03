@@ -49,19 +49,19 @@ export async function POST(request: NextRequest) {
     }
 
     // Idempotency: if this key already produced an order for this user, return it.
-    const existingOrder = await prisma.order.findFirst({
-      where: {
-        userId: customerUserId,
-        idempotencyKey,
-      },
-      select: {
-        id: true,
-        status: true,
-        total: true,
-        totalAmount: true,
-        currency: true,
-      },
-    })
+    // The three lookups are independent, so run them together (each is a network round trip to the database).
+    const [existingOrder, address, activeCart] = await Promise.all([
+      prisma.order.findFirst({
+        where: { userId: customerUserId, idempotencyKey },
+        select: { id: true, status: true, total: true, totalAmount: true, currency: true },
+      }),
+      prisma.address.findFirst({ where: { id: addressId, userId: customerUserId }, select: { id: true } }),
+      prisma.cart.findFirst({
+        where: { userId: customerUserId, status: "ACTIVE" },
+        include: { items: true },
+        orderBy: { createdAt: "desc" },
+      }),
+    ])
 
     if (existingOrder) {
       return NextResponse.json({
@@ -72,30 +72,9 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    const address = await prisma.address.findFirst({
-      where: {
-        id: addressId,
-        userId: customerUserId,
-      },
-      select: { id: true },
-    })
-
     if (!address) {
       return NextResponse.json({ error: "Address not found for customer" }, { status: 404 })
     }
-
-    const activeCart = await prisma.cart.findFirst({
-      where: {
-        userId: customerUserId,
-        status: "ACTIVE",
-      },
-      include: {
-        items: true,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    })
 
     if (!activeCart) {
       return NextResponse.json({ error: "No active cart found" }, { status: 400 })
@@ -205,7 +184,7 @@ export async function POST(request: NextRequest) {
       })
 
       return { ...order, couponCode: coupon ? coupon.coupon.code : null }
-    })
+    }, { maxWait: 15000, timeout: 30000 })
 
     return NextResponse.json({
       orderId: createdOrder.id,

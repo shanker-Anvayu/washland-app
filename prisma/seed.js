@@ -72,6 +72,7 @@ const catalog = [
     name: "Casual Wear",
     description: "Per-piece care for casual clothing.",
     services: [
+      { name: "Kurta", basePrice: 50, serviceType: "PER_PIECE", notes: "", futureTags: ["ethnic", "casual"] },
       { name: "Jacket - Dry Clean", basePrice: 249, serviceType: "PER_PIECE_PREMIUM", notes: "", futureTags: ["casual", "premium"] },
       { name: "Winter Coat - Dry Clean", basePrice: 399, serviceType: "PER_PIECE_PREMIUM", notes: "", futureTags: ["casual", "winter", "premium"] },
     ],
@@ -235,7 +236,13 @@ async function retireServices() {
   }
 }
 
+// A service the client added by hand as lowercase "kurta"; keep it properly capitalized.
+async function fixServiceNames() {
+  await prisma.service.updateMany({ where: { name: "kurta" }, data: { name: "Kurta" } });
+}
+
 async function main() {
+  await fixServiceNames();
   await seedCatalog();
   await retireServices();
 }
