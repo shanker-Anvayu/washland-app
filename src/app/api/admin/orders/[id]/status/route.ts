@@ -120,16 +120,17 @@ export async function POST(
         await releaseCouponForOrderInTx(tx, result.id)
       }
       return result
-    })
+    }, { maxWait: 15000, timeout: 30000 })
+    // The status is saved here; follow-up bookkeeping must never turn a saved change into an error.
     // Paid orders: request a FULL refund (stays pending until the gateway confirms it).
     if (updatedOrder.status === "CANCELLED") {
       await refundCancelledOrder(updatedOrder.id).catch((err) => console.error("refund after cancellation failed", err))
     }
 
-    await recomputeOrderTotals(updatedOrder.id)
+    await recomputeOrderTotals(updatedOrder.id).catch((err) => console.error("recomputeOrderTotals failed", err))
 
     if (toStatus === "COMPLETED") {
-      await processOrderCompletionRewards(updatedOrder.id)
+      await processOrderCompletionRewards(updatedOrder.id).catch((err) => console.error("completion rewards failed", err))
     }
 
     await logActivity({
@@ -155,7 +156,7 @@ export async function POST(
   } catch (error) {
     console.error("order status POST error", error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to update status" },
+      { error: (error as { code?: string } | null)?.code === "P2028" ? "The database is busy. Please try again in a moment." : "Failed to update order status. Please try again." },
       { status: 500 }
     )
   }

@@ -38,7 +38,7 @@ export default function WashlandLogin() {
     <div className="min-h-screen flex items-center justify-center" style={{ position: 'relative' }}>
       <div className="card" style={{ maxWidth: 520, width: '100%', padding: '1.25rem', borderRadius: 12, boxShadow: '0 6px 18px rgba(15,23,42,0.06)' }}>
         <div style={{ textAlign: 'center', marginBottom: 14 }}>
-          <Image src="/logo.png" alt="Washland" width={140} height={56} style={{ objectFit: 'contain' }} />
+          <Image src="/logo-trimmed.png" alt="Washland" width={690} height={188} unoptimized priority style={{ height: 72, width: "auto", margin: "0 auto" }} />
           <p style={{ color: '#6b7280', marginTop: 8 }}>Washland team — sign in to manage your store</p>
         </div>
 

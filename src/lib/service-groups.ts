@@ -1,8 +1,8 @@
 /**
- * The five primary Washland service groups, in the order the client asked for. The landing-page
+ * The four core Washland service groups, in the order the client asked for. The landing-page
  * "Our Services" section and the booking catalog both read from here so they always agree.
  */
-export type ServiceGroupKey = "wash-fold" | "wash-iron" | "dry-cleaning" | "specialty-express" | "commercial"
+export type ServiceGroupKey = "wash-fold" | "wash-iron" | "dry-cleaning" | "specialty-express"
 
 export interface ServiceGroup {
   key: ServiceGroupKey
@@ -38,12 +38,6 @@ export const SERVICE_GROUPS: ServiceGroup[] = [
     startingAt: null,
     blurb: "Stain removal, saree rolling and polishing, shoe and bag cleaning, and express dry cleaning.",
   },
-  {
-    key: "commercial",
-    title: "Commercial Laundry",
-    startingAt: null,
-    blurb: "Bulk laundry for hotels, salons, clinics, restaurants, gyms and offices, with weekly schedules.",
-  },
 ]
 
 const SPECIALTY_WORDS = [
@@ -52,7 +46,7 @@ const SPECIALTY_WORDS = [
 ]
 
 /** Which group does a catalog service belong to? Anything unrecognised is treated as dry cleaning. */
-export function groupOfService(service: { name: string; category?: string | null }): Exclude<ServiceGroupKey, "commercial"> {
+export function groupOfService(service: { name: string; category?: string | null }): ServiceGroupKey {
   const name = ` ${service.name.toLowerCase()} `
   if (SPECIALTY_WORDS.some((w) => name.includes(w))) return "specialty-express"
   if (name.includes("dry clean")) return "dry-cleaning"

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import DashboardLayout from '@/components/DashboardLayout'
+import PaymentReports from '@/components/PaymentReports'
 import { ReactElement } from 'react'
 
 export default function WashlandDashboard() {
@@ -187,6 +188,8 @@ export default function WashlandDashboard() {
             Welcome to Washland Super Admin Dashboard. Manage your entire laundry network from here.
           </p>
         </div>
+
+        <PaymentReports compact />
 
         {/* Stats Cards */}
         <div style={{ 

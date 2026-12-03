@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
+import BrandPill from '@/components/BrandPill'
 import { useRouter, usePathname } from 'next/navigation'
 import { useState, useEffect, ReactElement, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
@@ -268,38 +269,10 @@ export default function DashboardSidebar({
             gap: isCollapsed ? '0' : '1rem', 
             justifyContent: isCollapsed ? 'center' : 'flex-start'
           }}>
-            <div style={{
-              width: '42px',
-              height: '48px',
-              backgroundColor: 'rgba(255, 255, 255, 0.15)',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backdropFilter: 'blur(10px)',
-              border: '1px solid rgba(255, 255, 255, 0.2)'
-            }}>
-              <Image 
-                src="/logo2.png" 
-                alt="Washland" 
-                width={32} 
-                height={38} 
-                style={{ 
-                  filter: 'brightness(0) invert(1)',
-                  objectFit: 'contain'
-                }}
-              />
-            </div>
+            {isCollapsed ? <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm ring-1 ring-white/20"><Image src="/logo2.png" alt="Washland" width={32} height={38} style={{ objectFit: 'contain' }} /></span> : <BrandPill height={34} />}
             {!isCollapsed && (
               <div>
-                <div style={{ 
-                  fontSize: '1.25rem', 
-                  fontWeight: '700',
-                  color: 'white',
-                  textShadow: '0 1px 2px rgba(0, 0, 0, 0.1)'
-                }}>
-                  Washland
-                </div>
+                
                 <div style={{ 
                   fontSize: '0.75rem', 
                   color: 'rgba(255, 255, 255, 0.9)',

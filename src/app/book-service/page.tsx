@@ -77,6 +77,7 @@ const textareaClass =
 export default function BookServicePage() {
   const router = useRouter()
   const pageRef = useRef<HTMLDivElement>(null)
+  const [fieldError, setFieldError] = useState<string | null>(null)
   const { data: session, status } = useSession()
   const isCustomer = status === "authenticated" && session?.user?.role === "CUSTOMER"
   const userName = [session?.user?.firstName, session?.user?.lastName].filter(Boolean).join(" ") || "Customer"
@@ -274,28 +275,45 @@ export default function BookServicePage() {
 
   const setField = (name: keyof BookingDetails, value: string | boolean) => {
     setFormError(null)
+    setFieldError(null)
     setDetails((d) => ({ ...d, [name]: value }))
   }
 
-  const validate = (): string | null => {
-    if (cartCount === 0) return "Add at least one service to your cart."
-    if (!details.street.trim()) return "Please enter your pickup address."
-    if (!details.city.trim() || !details.state.trim()) return "Please enter the city and state for pickup."
-    if (!/^\d{6}$/.test(details.pincode.trim())) return "Please enter a valid 6-digit pincode."
-    if (!details.pickupDate) return "Please choose a pickup date."
-    if (!details.pickupTime) return "Please choose a pickup time."
-    if (!details.sameAsPickup && !details.deliveryAddress.trim()) return "Please enter the delivery address, or tick 'Same as pickup address'."
+  const validate = (): { message: string; field: string | null } | null => {
+    if (cartCount === 0) return { message: "Add at least one service to your cart.", field: null }
+    if (!details.street.trim()) return { message: "Please enter your pickup address.", field: "street" }
+    if (!details.city.trim() || !details.state.trim()) return { message: "Please enter the city and state for pickup.", field: details.city.trim() ? "state" : "city" }
+    if (!/^[0-9]{6}$/.test(details.pincode.trim())) return { message: "Please enter a valid 6-digit pincode.", field: "pincode" }
+    if (!details.pickupDate) return { message: "Please choose a pickup date to continue.", field: "pickupDate" }
+    if (!details.pickupTime) return { message: "Please choose a pickup time.", field: "pickupTime" }
+    if (!details.sameAsPickup && !details.deliveryAddress.trim()) return { message: "Please enter the delivery address, or tick 'Same as pickup address'.", field: "deliveryAddress" }
     return null
+  }
+
+  // Smoothly bring the offending field into view, focus it and flash a highlight ring.
+  const focusField = (name: string) => {
+    const el = document.querySelector<HTMLElement>(`[name="${name}"]`)
+    if (!el) return
+    const section = document.getElementById("pickup-details") ?? el
+    section.scrollIntoView({ behavior: "smooth", block: "center" })
+    window.setTimeout(() => {
+      el.focus({ preventScroll: true })
+      el.classList.add("ring-4", "ring-sky-300", "!border-sky-500")
+      window.setTimeout(() => el.classList.remove("ring-4", "ring-sky-300", "!border-sky-500"), 3000)
+    }, 500)
   }
 
   // ---- place order
   const handlePlaceOrder = async () => {
     const problem = validate()
     if (problem) {
-      setFormError(problem)
+      setFormError(problem.message)
+      setFieldError(problem.field)
       setShowAuthPrompt(false)
+      if (problem.field) focusField(problem.field)
       return
     }
+    setFieldError(null)
     if (!isCustomer) {
       // Everything is already saved in localStorage; ask for sign-in only now.
       setFormError(null)
@@ -475,9 +493,7 @@ export default function BookServicePage() {
             ) : (
               <div className="space-y-8">
                 {grouped.map(({ group, items }, gi) => {
-                  const isCommercial = group.key === "commercial"
-                  if (!isCommercial && items.length === 0) return null
-                  if (isCommercial && serviceSearch) return null
+                  if (items.length === 0) return null
                   return (
                     <section key={group.key} id={group.key} className="scroll-mt-24" aria-labelledby={`${group.key}-title`}>
                       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -489,58 +505,46 @@ export default function BookServicePage() {
                       </div>
                       <p className="mb-3 text-sm text-slate-600">{group.blurb}</p>
 
-                      {isCommercial ? (
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
-                          <div className="flex items-center gap-3">
-                            <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-600" aria-hidden>
-                              <Building2 className="h-5 w-5" />
-                            </span>
-                            <p className="text-sm text-slate-700">Commercial laundry is quoted per business. Tell us what you need.</p>
-                          </div>
-                          <Link href="/contact" className={buttonStyles({ variant: "secondary", size: "sm" })}>Request a quote</Link>
-                        </div>
-                      ) : (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          {items.map((service) => {
-                            const qty = cart[service.id] || 0
-                            return (
-                              <div
-                                key={service.id}
-                                className={cn(
-                                  "flex flex-col gap-2 rounded-xl border p-4 transition-colors",
-                                  qty > 0 ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border bg-surface hover:border-slate-300"
-                                )}
-                              >
-                                <div className="flex items-start justify-between gap-3">
-                                  <h4 className="text-base font-semibold text-navy">{service.name}</h4>
-                                  <span className="shrink-0 text-sm font-semibold text-sky-700">{priceLabel(service)}</span>
-                                </div>
-                                {service.description && <p className="text-sm text-slate-600">{service.description}</p>}
-                                <div className="mt-auto pt-1">
-                                  {qty === 0 ? (
-                                    <Button size="sm" onClick={() => addToCart(service.id)} leftIcon={<Plus className="h-4 w-4" aria-hidden />}>
-                                      Add to cart
-                                    </Button>
-                                  ) : (
-                                    <div className="inline-flex items-center gap-2" role="group" aria-label={`${service.name} quantity`}>
-                                      <Button size="sm" variant="secondary" aria-label={`Remove one ${service.name}`} onClick={() => setQty(service.id, qty - 1)}>
-                                        <Minus className="h-4 w-4" aria-hidden />
-                                      </Button>
-                                      <span className="min-w-8 text-center text-sm font-semibold tabular-nums text-navy" aria-live="polite">{qty}</span>
-                                      <Button size="sm" variant="secondary" aria-label={`Add one more ${service.name}`} onClick={() => setQty(service.id, qty + 1)}>
-                                        <Plus className="h-4 w-4" aria-hidden />
-                                      </Button>
-                                      <span className="ml-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                                        <Check className="h-3.5 w-3.5" aria-hidden /> In cart
-                                      </span>
-                                    </div>
-                                  )}
-                                </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {items.map((service) => {
+                          const qty = cart[service.id] || 0
+                          return (
+                            <div
+                              key={service.id}
+                              className={cn(
+                                "flex flex-col gap-2 rounded-xl border p-4 transition-colors",
+                                qty > 0 ? "border-primary bg-sky-50 ring-1 ring-primary" : "border-border bg-surface hover:border-slate-300"
+                              )}
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <h4 className="text-base font-semibold text-navy">{service.name}</h4>
+                                <span className="shrink-0 text-sm font-semibold text-sky-700">{priceLabel(service)}</span>
                               </div>
-                            )
-                          })}
-                        </div>
-                      )}
+                              {service.description && <p className="text-sm text-slate-600">{service.description}</p>}
+                              <div className="mt-auto pt-1">
+                                {qty === 0 ? (
+                                  <Button size="sm" onClick={() => addToCart(service.id)} leftIcon={<Plus className="h-4 w-4" aria-hidden />}>
+                                    Add to cart
+                                  </Button>
+                                ) : (
+                                  <div className="inline-flex items-center gap-2" role="group" aria-label={`${service.name} quantity`}>
+                                    <Button size="sm" variant="secondary" aria-label={`Remove one ${service.name}`} onClick={() => setQty(service.id, qty - 1)}>
+                                      <Minus className="h-4 w-4" aria-hidden />
+                                    </Button>
+                                    <span className="min-w-8 text-center text-sm font-semibold tabular-nums text-navy" aria-live="polite">{qty}</span>
+                                    <Button size="sm" variant="secondary" aria-label={`Add one more ${service.name}`} onClick={() => setQty(service.id, qty + 1)}>
+                                      <Plus className="h-4 w-4" aria-hidden />
+                                    </Button>
+                                    <span className="ml-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                                      <Check className="h-3.5 w-3.5" aria-hidden /> In cart
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
                     </section>
                   )
                 })}
@@ -549,8 +553,8 @@ export default function BookServicePage() {
           </Card>
 
           {/* Pickup */}
-          <Card>
-            <h2 className="mb-4 text-xl font-semibold text-navy">Pickup Information</h2>
+          <Card id="pickup-details" className="scroll-mt-28">
+            <h2 className="mb-4 text-xl font-semibold text-navy">Pickup Date & Address</h2>
             <div className="grid gap-4">
               {savedAddresses.length > 0 && (
                 <Select
@@ -591,7 +595,7 @@ export default function BookServicePage() {
                 />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Input type="date" label="Pickup Date *" name="pickupDate" min={todayISO()} value={details.pickupDate} onChange={(e) => setField("pickupDate", e.target.value)} />
+                <Input type="date" label="Pickup Date *" name="pickupDate" min={todayISO()} error={fieldError === "pickupDate" ? "Choose your pickup date to continue" : undefined} value={details.pickupDate} onChange={(e) => setField("pickupDate", e.target.value)} />
                 <Select label="Pickup Time *" name="pickupTime" value={details.pickupTime} onChange={(e) => setField("pickupTime", e.target.value)}>
                   <option value="">Select time</option>
                   {TIME_SLOTS.map((t) => (

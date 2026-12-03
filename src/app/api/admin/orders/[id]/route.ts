@@ -245,14 +245,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           await releaseCouponForOrderInTx(tx, result.id)
         }
         return result
-      })
+      }, { maxWait: 15000, timeout: 30000 })
+      // The order is saved at this point; the follow-up steps below must never turn a saved update into an error.
       // Paid orders: request a FULL refund (stays pending until the gateway confirms it).
       if (updatedOrder.status === 'CANCELLED') {
         await refundCancelledOrder(updatedOrder.id).catch((err) => console.error('refund after cancellation failed', err))
       }
 
       // Keep normalized monetary fields synced on every update path.
-      await recomputeOrderTotals(updatedOrder.id)
+      await recomputeOrderTotals(updatedOrder.id).catch((err) => console.error('recomputeOrderTotals failed', err))
 
       // Log activity if payment status changed to PAID
       if (paymentStatus === 'PAID' && existingOrder.paymentStatus !== 'PAID') {
@@ -275,7 +276,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       if (status === 'COMPLETED' && existingOrder.status !== 'COMPLETED') {
 
         // Process Loyalty & Referral Rewards
-        await processOrderCompletionRewards(updatedOrder.id)
+        await processOrderCompletionRewards(updatedOrder.id).catch((err) => console.error('completion rewards failed', err))
 
         await logActivity({
           type: 'ORDER_COMPLETED',
@@ -298,10 +299,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       })
     } catch (dbError) {
       console.error('Database error updating order:', dbError)
-      return NextResponse.json(
-        { error: 'Failed to update order in database' },
-        { status: 500 }
-      )
+      const code = (dbError as { code?: string } | null)?.code
+      const error =
+        code === 'P2003' ? 'The selected rider or store no longer exists. Refresh the page and try again.'
+        : code === 'P2025' ? 'This order no longer exists. Refresh the page.'
+        : code === 'P2028' || code === 'P1001' || code === 'P1008' ? 'The database is busy. Please try again in a moment.'
+        : 'Failed to update order. Please try again.'
+      return NextResponse.json({ error }, { status: 500 })
     }
   } catch (err) {
     console.error('order PUT error', err)

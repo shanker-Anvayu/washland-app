@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import PaymentReports from '@/components/PaymentReports';
 
 interface OrderStat {
     status: string;
@@ -75,6 +76,8 @@ export default function OrderAnalyticsPage() {
                     </div>
                 </div>
 
+                <div style={{ marginBottom: '2rem' }}><PaymentReports /></div>
+
                 {loading ? (
                     <div className="text-center py-20 text-gray-500">Loading analytics...</div>
                 ) : !stats ? (
@@ -84,7 +87,7 @@ export default function OrderAnalyticsPage() {
                         {/* Top Stats */}
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
                             <StatsCard
-                                title="Total Revenue (All Time)"
+                                title="Paid Revenue (All Time)"
                                 value={`₹${stats.totalRevenue.toLocaleString()}`}
                                 icon={<BanknoteIcon />}
                                 color="#10b981"

@@ -37,7 +37,7 @@ export function AuthCard({ title, subtitle, icon, size = "md", children, footer 
           <div className="mb-6 flex flex-col items-center text-center">
             {icon ?? (
               <Link href="/" aria-label="Washland home">
-                <Image src="/logo.png" alt="Washland" width={140} height={56} className="h-14 w-auto object-contain" priority />
+                <Image src="/logo-trimmed.png" alt="Washland" width={690} height={188} unoptimized className="h-16 w-auto object-contain" priority />
               </Link>
             )}
             <h1 className="mt-3 text-xl font-semibold text-navy">{title}</h1>

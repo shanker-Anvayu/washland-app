@@ -192,7 +192,7 @@ export default function AdminDashboard() {
           
           {storeInfo && (
             <p style={{ color: '#6b7280', fontSize: '1rem' }}>
-              {storeInfo.name} • {storeInfo.city}, {storeInfo.state} • {storeInfo.franchiseName} Franchise
+              {storeInfo.name} • {storeInfo.city}, {storeInfo.state}
             </p>
           )}
         </div>

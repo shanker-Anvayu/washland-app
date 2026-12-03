@@ -29,20 +29,6 @@ const catalog = [
         futureTags: ["everyday", "headline"],
       },
       {
-        name: "Wash, Iron & Fold",
-        basePrice: 99,
-        serviceType: "PER_KG",
-        notes: "Popular bundle",
-        futureTags: ["everyday", "popular", "subscription_candidate"],
-      },
-      {
-        name: "Steam Iron (Clothes)",
-        basePrice: 15,
-        serviceType: "PER_PIECE",
-        notes: "No wash",
-        futureTags: ["iron_only", "everyday"],
-      },
-      {
         name: "Express Laundry (24 hrs)",
         basePrice: 40,
         serviceType: "ADD_ON_PER_KG",
@@ -63,9 +49,7 @@ const catalog = [
     description: "Per-piece formal and office wear services.",
     services: [
       { name: "Dry Cleaning (per piece)", basePrice: 50, serviceType: "PER_PIECE_PREMIUM", notes: "Everyday wear, traditional outfits (sarees, lehengas, kurtas, sherwanis, suits) and household items (curtains, blankets, bed sheets, duvets).", futureTags: ["formal", "headline"] },
-      { name: "Shirt - Wash & Iron", basePrice: 59, serviceType: "PER_PIECE", notes: "", futureTags: ["formal"] },
       { name: "Shirt - Dry Clean", basePrice: 89, serviceType: "PER_PIECE_PREMIUM", notes: "Premium finish", futureTags: ["formal", "premium"] },
-      { name: "Trousers - Wash & Iron", basePrice: 69, serviceType: "PER_PIECE", notes: "", futureTags: ["formal"] },
       { name: "Trousers - Dry Clean", basePrice: 109, serviceType: "PER_PIECE_PREMIUM", notes: "", futureTags: ["formal", "premium"] },
       { name: "Blazer - Dry Clean", basePrice: 199, serviceType: "PER_PIECE_PREMIUM", notes: "Structured garment", futureTags: ["formal", "premium"] },
       { name: "Suit (2 Piece) - Dry Clean", basePrice: 299, serviceType: "PER_PIECE_PREMIUM", notes: "Coat + Pant", futureTags: ["formal", "premium"] },
@@ -88,10 +72,7 @@ const catalog = [
     name: "Casual Wear",
     description: "Per-piece care for casual clothing.",
     services: [
-      { name: "T-Shirt - Wash & Iron", basePrice: 39, serviceType: "PER_PIECE", notes: "", futureTags: ["casual"] },
-      { name: "Jeans - Wash & Iron", basePrice: 79, serviceType: "PER_PIECE", notes: "", futureTags: ["casual"] },
       { name: "Jacket - Dry Clean", basePrice: 249, serviceType: "PER_PIECE_PREMIUM", notes: "", futureTags: ["casual", "premium"] },
-      { name: "Hoodie - Wash & Iron", basePrice: 89, serviceType: "PER_PIECE", notes: "", futureTags: ["casual"] },
       { name: "Winter Coat - Dry Clean", basePrice: 399, serviceType: "PER_PIECE_PREMIUM", notes: "", futureTags: ["casual", "winter", "premium"] },
     ],
   },
@@ -232,8 +213,31 @@ async function seedCatalog() {
   );
 }
 
+// Generic items the client asked to retire. Deleted when no order references them, otherwise deactivated
+// (every customer/booking query filters isActive: true).
+const RETIRED = [
+  "Steam Iron (Clothes)", "T-Shirt - Wash & Iron", "Shirt - Wash & Iron", "Trousers - Wash & Iron",
+  "Jeans - Wash & Iron", "Hoodie - Wash & Iron", "Wash, Iron & Fold",
+];
+
+async function retireServices() {
+  for (const name of RETIRED) {
+    const rows = await prisma.service.findMany({ where: { name }, select: { id: true, _count: { select: { orderItems: true } } } });
+    for (const row of rows) {
+      if (row._count.orderItems === 0) {
+        await prisma.cartItem.deleteMany({ where: { serviceId: row.id } });
+        await prisma.storeService.deleteMany({ where: { serviceId: row.id } });
+        await prisma.service.delete({ where: { id: row.id } }).catch(() => prisma.service.update({ where: { id: row.id }, data: { isActive: false } }));
+      } else {
+        await prisma.service.update({ where: { id: row.id }, data: { isActive: false } });
+      }
+    }
+  }
+}
+
 async function main() {
   await seedCatalog();
+  await retireServices();
 }
 
 main()

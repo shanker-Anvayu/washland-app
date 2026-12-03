@@ -2,7 +2,7 @@
 
 import { useRef } from "react"
 import Link from "next/link"
-import { ArrowRight, Building2, Shirt, Sparkles, WashingMachine, Zap, type LucideIcon } from "lucide-react"
+import { ArrowRight, Shirt, Sparkles, WashingMachine, Zap, type LucideIcon } from "lucide-react"
 import { gsap, useGSAP, MOTION_OK } from "@/lib/gsap"
 import { buttonStyles, cn } from "@/components/ui"
 import { SERVICE_GROUPS, type ServiceGroupKey } from "@/lib/service-groups"
@@ -15,11 +15,7 @@ const ICONS: Record<ServiceGroupKey, LucideIcon> = {
   "wash-iron": Shirt,
   "dry-cleaning": Sparkles,
   "specialty-express": Zap,
-  commercial: Building2,
 }
-
-// 3 + 2 layout on large screens: the first three cards span 2 of 6 columns, the last two span 3.
-const SPANS = ["lg:col-span-2", "lg:col-span-2", "lg:col-span-2", "lg:col-span-3", "lg:col-span-3"]
 
 export default function ServicesSection() {
   const ref = useRef<HTMLElement>(null)
@@ -59,12 +55,11 @@ export default function ServicesSection() {
           sub="Comprehensive cleaning solutions for all your needs"
         />
 
-        <ul className="svc-grid mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
+        <ul className="svc-grid mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {SERVICE_GROUPS.map((group, idx) => {
             const Icon = ICONS[group.key]
-            const isCommercial = group.key === "commercial"
             return (
-              <li key={group.key} className={cn("svc-card", SPANS[idx])}>
+              <li key={group.key} className={"svc-card"}>
                 <TiltCard as="div" tone="light" tilt={5} className="group flex h-full flex-col overflow-hidden p-6">
                   <span className="absolute right-5 top-5 font-mono text-xs tabular-nums tracking-widest text-slate-400" aria-hidden>
                     {String(idx + 1).padStart(2, "0")}
@@ -85,15 +80,13 @@ export default function ServicesSection() {
                         <span className="text-lg">{group.startingAt}</span>
                       </span>
                     ) : (
-                      <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-4 py-1.5 text-sm font-medium text-slate-600">
-                        {isCommercial ? "Custom quote" : "Priced per item"}
-                      </span>
+                      <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-4 py-1.5 text-sm font-medium text-slate-600">Priced per item</span>
                     )}
                     <Link
-                      href={isCommercial ? "/contact" : `/book-service#${group.key}`}
+                      href={`/book-service#${group.key}`}
                       className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-700 hover:text-sky-800"
                     >
-                      {isCommercial ? "Get a quote" : "Book now"}
+                      Book now
                       <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" aria-hidden />
                     </Link>
                   </div>

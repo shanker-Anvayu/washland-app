@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
-import { signIn } from 'next-auth/react'
+import { loginToStore } from '@/lib/admin-session'
 import { useToast } from '@/components/ToastProvider'
 
 interface Store {
@@ -65,83 +65,15 @@ export default function AdminLoginPage() {
       return
     }
 
-    if (!storeId || storeId === '') {
-      setError('Please select a store')
-      setIsLoading(false)
-      return
-    }
-
     try {
-      // Authenticate user and verify store access
-      console.log('Submitting login:', { email, hasPassword: !!password, storeId })
-      
-      const response = await fetch('/api/admin/store-login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email,
-          password,
-          storeId: storeId
-        })
-      })
-
-      console.log('Response status:', response.status)
-      const data = await response.json()
-      console.log('Response data:', data)
-
-      if (response.ok) {
-        // Also establish a real NextAuth session so middleware-protected routes
-        // survive refresh/back navigation.
-        const signInResult = await signIn('credentials', {
-          email,
-          password,
-          redirect: false
-        })
-
-        if (!signInResult || signInResult.error) {
-          setError('Login session could not be created. Please try again.')
-          toast.error('Login Failed', 'Unable to create session. Please try again.')
-          return
-        }
-
-        // Store authentication data
-        localStorage.setItem('userRole', data.user.role)
-        localStorage.setItem('userEmail', data.user.email)
-        localStorage.setItem('storeId', String(data.storeId))
-        localStorage.setItem('userId', data.user.id)
-        
-        // Dispatch event to notify Header component
-        window.dispatchEvent(new CustomEvent('auth:session', { 
-          detail: { 
-            role: data.user.role, 
-            email: data.user.email,
-            id: data.user.id,
-            name: `${data.user.firstName} ${data.user.lastName}`,
-            storeId: data.storeId,
-            storeName: data.storeName
-          } 
-        }))
-        
-        toast.success('Login Successful', `Welcome to ${data.storeName}!`)
-        
-        // Redirect based on user role
-        if (data.user.role === 'SUPER_ADMIN') {
-          router.push('/washland/dashboard')
-        } else {
-          router.push('/admin/dashboard')
-        }
-      } else {
-        setError(data.error || 'Login failed')
-        if (data.type === 'invalid_credentials') {
-          toast.error('Invalid Credentials', 'Please check your email and password.')
-        } else if (data.type === 'store_access_denied') {
-          toast.error('Access Denied', 'You do not have access to the selected store.')
-        } else {
-          toast.error('Login Failed', data.error || 'An error occurred during login.')
-        }
+      const result = await loginToStore(email, password, storeId || undefined)
+      if (!result.ok) {
+        setError(result.error)
+        toast.error('Login Failed', result.error)
+        return
       }
+      toast.success('Login Successful', `Welcome to ${result.storeName}!`)
+      router.push(result.role === 'SUPER_ADMIN' ? '/washland/dashboard' : '/admin/dashboard')
     } catch (error) {
       console.error('Login error:', error)
       setError('Network error. Please try again.')
@@ -155,17 +87,18 @@ export default function AdminLoginPage() {
     <div className="min-h-screen flex items-center justify-center" style={{ position: 'relative' }}>
       <div className="card" style={{ maxWidth: 520, width: '100%', padding: '1.25rem', borderRadius: 12, boxShadow: '0 6px 18px rgba(15,23,42,0.06)' }}>
         <div style={{ textAlign: 'center', marginBottom: 14 }}>
-          <Image src="/logo.png" alt="Washland" width={140} height={56} style={{ objectFit: 'contain' }} />
+          <Image src="/logo-trimmed.png" alt="Washland" width={690} height={188} unoptimized priority style={{ height: 72, width: "auto", margin: "0 auto" }} />
           <p style={{ color: '#6b7280', marginTop: 8 }}>Store admin — sign in to manage your location</p>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
+          {stores.length > 1 && (
           <label style={{ display: 'block' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 14, color: '#374151' }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                 <path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1" stroke="#6b7280" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
-              Select Store {storeId && `(Selected: Store ID ${storeId})`}
+              Select Store
             </div>
             <select 
               value={storeId} 
@@ -209,6 +142,7 @@ export default function AdminLoginPage() {
               </div>
             )}
           </label>
+          )}
 
           <label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 14, color: '#374151' }}>

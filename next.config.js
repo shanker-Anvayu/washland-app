@@ -5,7 +5,10 @@ const nextConfig = {
 
   // The standalone Pricing page was removed; keep old links/bookmarks working.
   async redirects() {
-    return [{ source: '/pricing', destination: '/#services', permanent: false }];
+    return [
+      { source: '/pricing', destination: '/#services', permanent: false },
+      { source: '/washland/analytics', destination: '/washland/orders/analytics', permanent: false },
+    ];
   },
 
   // PWA configuration

@@ -76,7 +76,7 @@ export default function RiderLogin() {
         }}
       >
         <div style={{ textAlign: "center", marginBottom: 14 }}>
-          <Image src="/logo.png" alt="Washland" width={140} height={56} style={{ objectFit: "contain" }} />
+          <Image src="/logo-trimmed.png" alt="Washland" width={690} height={188} unoptimized priority style={{ height: 72, width: "auto", margin: "0 auto" }} />
           <p style={{ color: "#6b7280", marginTop: 8 }}>Rider portal sign in</p>
         </div>
 
