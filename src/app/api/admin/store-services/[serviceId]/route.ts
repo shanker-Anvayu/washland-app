@@ -63,6 +63,22 @@ export async function PATCH(
     const parsedPrice = parsePrice(body?.price)
     const isActive = typeof body?.isActive === "boolean" ? body.isActive : undefined
 
+    // Price control is Super Admin only. A store admin may toggle availability (isActive) and nothing else:
+    // any attempt to send a price or clear/reset a price override is rejected before touching the database.
+    if (scope.role !== "SUPER_ADMIN") {
+      const touchesPrice =
+        clearOverride || (body && Object.prototype.hasOwnProperty.call(body, "price") && body.price !== null && body.price !== undefined && body.price !== "")
+      if (touchesPrice) {
+        return NextResponse.json(
+          { success: false, error: "Only a Super Admin can change service prices. Store admins can only enable or disable services." },
+          { status: 403 }
+        )
+      }
+      if (isActive === undefined) {
+        return NextResponse.json({ success: false, error: "Provide isActive" }, { status: 400 })
+      }
+    }
+
     if (!clearOverride && isActive === undefined && parsedPrice === null) {
       return NextResponse.json(
         { success: false, error: "Provide isActive, price, or clearOverride" },

@@ -5,9 +5,9 @@
  * creating/reusing an Address titled WALK_IN_ADDRESS_TITLE (the store's own address)
  * and by a WALK_IN_NOTE prefix in specialInstructions, so no schema change is needed.
  *
- * WhatsApp: the site's existing WhatsApp integration is click-to-chat links
- * (https://api.whatsapp.com/send?phone=...). There is no server-side sender, so the
- * bill is delivered by opening WhatsApp with the message pre-filled; staff press Send.
+ * WhatsApp: the bill is (a) sent automatically by src/lib/whatsapp.ts when a sender is configured
+ * (WHATSAPP_MODE) and (b) always shareable manually through a wa.me click-to-chat link
+ * pre-filled with the itemized receipt.
  */
 
 export const WALK_IN_ADDRESS_TITLE = 'Walk-in'
@@ -47,9 +47,27 @@ export function toWhatsAppNumber(localTenDigit: string): string {
   return `91${localTenDigit}`
 }
 
-/** Same click-to-chat endpoint format already used in Header/contact page. */
+/**
+ * Sanitise any phone string into the digits-only international form wa.me expects.
+ * "+91 98884-77748" / "098884 77748" / "9888477748" → "919888477748". Returns "" if it can't be a mobile.
+ */
+export function sanitizeWaPhone(phone: string | null | undefined): string {
+  let d = phoneDigits(phone ?? "")
+  if (d.startsWith("00")) d = d.slice(2)
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1)
+  if (d.length === 10) d = `91${d}`
+  return d.length >= 11 && d.length <= 15 ? d : ""
+}
+
+/** wa.me click-to-chat link with the bill pre-filled. */
+export function buildWaMeUrl(phone: string | null | undefined, text: string): string {
+  const p = sanitizeWaPhone(phone)
+  return `https://wa.me/${p}?text=${encodeURIComponent(text)}`
+}
+
+/** Kept for existing callers: local 10-digit number → wa.me link. */
 export function buildWhatsAppSendUrl(localTenDigit: string, text: string): string {
-  return `https://api.whatsapp.com/send/?phone=${toWhatsAppNumber(localTenDigit)}&text=${encodeURIComponent(text)}&type=phone_number&app_absent=0`
+  return buildWaMeUrl(localTenDigit, text)
 }
 
 export interface WalkInBillLine {
@@ -57,14 +75,25 @@ export interface WalkInBillLine {
   quantity: number
   unitPrice: number
   lineTotal: number
+  /** "NOS" | "KG". Omitted on legacy orders (treated as NOS). */
+  uom?: string
+  /** Exact "No / Kg" billed. Omitted on legacy orders (falls back to quantity). */
+  measure?: number | null
+  noOfClothes?: number | null
+  remark?: string | null
 }
 
 export interface WalkInBill {
   orderNumber: string
   customerName: string
+  customerPhone?: string | null
   storeName: string
   storePhone?: string | null
   createdAt: string | Date
+  pickupDate?: string | Date | null
+  deliveryDate?: string | Date | null
+  pickupTime?: string | null
+  deliveryTime?: string | null
   lines: WalkInBillLine[]
   subtotal: number
   discount: number
@@ -73,6 +102,7 @@ export interface WalkInBill {
   tax: number
   total: number
   paymentStatus: string
+  paymentMethod?: string | null
   status: string
 }
 
@@ -80,34 +110,50 @@ export function formatINR(value: number): string {
   return `₹${Number(value || 0).toFixed(2)}`
 }
 
-/** Plain-text bill suitable for a WhatsApp message. */
+function fmtDate(value: string | Date | null | undefined, time?: string | null): string | null {
+  if (!value) return null
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return null
+  const s = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
+  return time ? `${s}, ${time}` : s
+}
+
+/** "2.5" / "3" — no trailing zeros. */
+export function formatMeasure(value: number): string {
+  return String(Number(Number(value).toFixed(2)))
+}
+
+/** Quantity text for a bill line, e.g. "2.5 Kg" or "3 Nos". */
+export function lineQuantityText(l: Pick<WalkInBillLine, "quantity" | "uom" | "measure">): string {
+  const isKg = String(l.uom ?? "").toUpperCase() === "KG"
+  const m = l.measure != null && Number(l.measure) > 0 ? Number(l.measure) : l.quantity
+  return `${formatMeasure(m)} ${isKg ? "Kg" : "Nos"}`
+}
+
+/** Plain-text itemized bill suitable for a WhatsApp message. */
 export function buildWalkInBillMessage(bill: WalkInBill): string {
-  const date = new Date(bill.createdAt)
-  const when = date.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
+  const when = fmtDate(bill.createdAt) ?? ""
+  const pickup = fmtDate(bill.pickupDate, bill.pickupTime)
+  const delivery = fmtDate(bill.deliveryDate, bill.deliveryTime)
+
+  const lines = bill.lines.map((l, i) => {
+    const extra = [
+      l.noOfClothes ? `${l.noOfClothes} clothes` : null,
+      l.remark ? `Remark: ${l.remark}` : null,
+    ].filter(Boolean)
+    return `${i + 1}. ${l.name}\n    ${lineQuantityText(l)} x ${formatINR(l.unitPrice)} = ${formatINR(l.lineTotal)}${extra.length ? `\n    (${extra.join(", ")})` : ""}`
   })
 
-  const lines = bill.lines.map(
-    (l, i) => `${i + 1}. ${l.name}\n    ${l.quantity} x ${formatINR(l.unitPrice)} = ${formatINR(l.lineTotal)}`
-  )
-
   const out = [
-    `*Washland - Order Bill*`,
-    ``,
+    `*Washland*`,
     `Order ID: *${bill.orderNumber}*`,
-    `Customer: ${bill.customerName}`,
+    `Customer: ${bill.customerName}${bill.customerPhone ? ` (${bill.customerPhone})` : ""}`,
     `Store: ${bill.storeName}`,
-    `Date: ${when}`,
-    ``,
-    `*Items*`,
-    ...lines,
-    ``,
-    `Subtotal: ${formatINR(bill.subtotal)}`,
+    `Order date: ${when}`,
   ]
+  if (pickup) out.push(`Pickup: ${pickup}`)
+  if (delivery) out.push(`Delivery: ${delivery}`)
+  out.push(``, `*Services*`, ...lines, ``, `Subtotal: ${formatINR(bill.subtotal)}`)
   if (bill.discount > 0) {
     out.push(
       bill.couponCode
@@ -117,12 +163,74 @@ export function buildWalkInBillMessage(bill: WalkInBill): string {
   }
   if (bill.tax > 0) out.push(`Tax: ${formatINR(bill.tax)}`)
   out.push(
-    `*Total: ${formatINR(bill.total)}*`,
+    `*Grand Total: ${formatINR(bill.total)}*`,
     ``,
-    `Payment: ${bill.paymentStatus}`,
-    `Order status: ${bill.status}`,
+    `Payment: ${bill.paymentStatus}${bill.paymentMethod ? ` (${bill.paymentMethod})` : ""}`,
+    `Order status: ${bill.status}`
   )
   if (bill.storePhone) out.push(``, `Questions? Call ${bill.storePhone}`)
   out.push(`Thank you for choosing Washland!`)
-  return out.join('\n')
+  return out.join("\n")
+}
+
+/**
+ * Build a bill from an order as returned by the admin order APIs (JSON-serialised, so numbers/dates are
+ * plain values). Used by "Share Bill on WhatsApp" on the order details pages for any order, not just walk-ins.
+ */
+export function billFromOrderJson(order: any): WalkInBill {
+  const u = order?.user ?? {}
+  return {
+    orderNumber: String(order?.orderNumber ?? ""),
+    customerName: `${u.firstName ?? ""} ${u.lastName && u.lastName !== "-" ? u.lastName : ""}`.trim() || "Customer",
+    customerPhone: u.phone ?? null,
+    storeName: order?.store?.name ?? "Washland",
+    storePhone: order?.store?.phone ?? null,
+    createdAt: order?.createdAt,
+    pickupDate: order?.pickupDate ?? null,
+    deliveryDate: order?.deliveryDate ?? null,
+    pickupTime: order?.pickupTime ?? null,
+    deliveryTime: order?.deliveryTime ?? null,
+    lines: (order?.items ?? []).map((i: any) => ({
+      name: i?.service?.name ?? "Service",
+      quantity: Number(i?.quantity ?? 0),
+      unitPrice: Number(i?.unitPrice ?? i?.price ?? 0),
+      lineTotal: Number(i?.lineTotal ?? Number(i?.price ?? 0) * Number(i?.quantity ?? 0)),
+      uom: i?.uom ?? "NOS",
+      measure: i?.measure != null ? Number(i.measure) : null,
+      noOfClothes: i?.noOfClothes ?? null,
+      remark: i?.remark ?? null,
+    })),
+    subtotal: Number(order?.subtotal ?? 0),
+    discount: Number(order?.discount ?? 0),
+    couponCode: order?.couponRedemption?.codeSnapshot ?? null,
+    tax: Number(order?.tax ?? 0),
+    total: Number(order?.totalAmount ?? order?.total ?? 0),
+    paymentStatus: String(order?.paymentStatus ?? "PENDING"),
+    paymentMethod: order?.paymentMethod ?? null,
+    status: String(order?.status ?? ""),
+  }
+}
+
+type ItemLike = {
+  quantity: number
+  price?: number | string | null
+  unitPrice?: number | string | null
+  lineTotal?: number | string | null
+  uom?: string | null
+  measure?: number | string | null
+  noOfClothes?: number | null
+  remark?: string | null
+}
+
+/** Line total to display: the saved lineTotal (exact for per-kg lines); legacy rows fall back to price × quantity. */
+export function itemLineTotal(i: ItemLike): number {
+  const saved = Number(i.lineTotal ?? 0)
+  return saved > 0 ? saved : Number(i.price ?? i.unitPrice ?? 0) * Number(i.quantity ?? 0)
+}
+
+/** "2.5 Kg · 25 clothes · SMALL" / "3 Nos" for order detail tables. */
+export function itemQtyText(i: ItemLike): string {
+  const base = lineQuantityText({ quantity: i.quantity, uom: i.uom ?? "NOS", measure: i.measure != null ? Number(i.measure) : null })
+  const extra = [i.noOfClothes ? `${i.noOfClothes} clothes` : null, i.remark || null].filter(Boolean)
+  return extra.length ? `${base} · ${extra.join(" · ")}` : base
 }

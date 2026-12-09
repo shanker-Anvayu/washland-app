@@ -11,6 +11,9 @@ import { hashPassword } from '@/lib/password'
 import { consumeVerificationToken, isOtpError, otpErrorBody } from '@/lib/otp'
 import { AmbiguousPhoneError, findVerifiedCustomer, resolveCustomerForVerifiedPhone } from '@/lib/phone-accounts'
 import { logActivity } from '@/lib/activity-logger'
+import { sendWhatsAppMessage } from '@/lib/whatsapp'
+import { buildGarmentTags } from '@/lib/garment-tags'
+import { posCategoryLabel, posCategoryOf } from '@/lib/pos-catalog'
 import {
   WALK_IN_ADDRESS_TITLE,
   WALK_IN_NOTE,
@@ -20,11 +23,31 @@ import {
   type WalkInBill,
 } from '@/lib/walk-in'
 
+// The transaction performs ~20 sequential queries. Prisma's default interactive-transaction timeout is 5s, which a
+// remote pooled database (e.g. Supabase over pgbouncer) can exceed → "Transaction already closed" → HTTP 500.
+const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 }
+
+const RETRYABLE_PRISMA_CODES = new Set(['P2028', 'P2034', 'P2024'])
+
+/** Retry once on transient transaction failures; the idempotency key makes this safe (no duplicate orders). */
+async function runWithRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && RETRYABLE_PRISMA_CODES.has(err.code)) {
+      return await fn()
+    }
+    throw err
+  }
+}
+
+const formatINRPlain = (n: number) => `₹${Number(n || 0).toFixed(2)}`
+
 const orderInclude = {
   user: { select: { id: true, firstName: true, lastName: true, phone: true } },
   store: { select: { id: true, name: true, phone: true } },
   address: true,
-  items: { include: { service: { select: { id: true, name: true } } } },
+  items: { include: { service: { select: { id: true, name: true, category: true, posCategory: true, uom: true } } } },
   couponRedemption: { select: { codeSnapshot: true, status: true } },
 } satisfies Prisma.OrderInclude
 
@@ -34,14 +57,23 @@ function toBill(order: WalkInOrder, customerName: string): WalkInBill {
   return {
     orderNumber: order.orderNumber,
     customerName,
+    customerPhone: order.user.phone ?? null,
     storeName: order.store.name,
     storePhone: order.store.phone,
     createdAt: order.createdAt,
+    pickupDate: order.pickupDate,
+    deliveryDate: order.deliveryDate,
+    pickupTime: order.pickupTime,
+    deliveryTime: order.deliveryTime,
     lines: order.items.map((i) => ({
       name: i.service.name,
       quantity: i.quantity,
       unitPrice: Number(i.unitPrice),
       lineTotal: Number(i.lineTotal),
+      uom: i.uom,
+      measure: i.measure != null ? Number(i.measure) : i.quantity,
+      noOfClothes: i.noOfClothes,
+      remark: i.remark,
     })),
     subtotal: Number(order.subtotal),
     discount: Number(order.discount),
@@ -49,31 +81,73 @@ function toBill(order: WalkInOrder, customerName: string): WalkInBill {
     tax: Number(order.tax),
     total: Number(order.totalAmount),
     paymentStatus: order.paymentStatus,
+    paymentMethod: order.paymentMethod,
     status: order.status,
   }
 }
 
-function respond(order: WalkInOrder, customerName: string, phone: string, duplicate: boolean) {
+function toTags(order: WalkInOrder, customerName: string) {
+  return buildGarmentTags(
+    { orderNumber: order.orderNumber, customerName, date: order.createdAt },
+    order.items.map((i) => ({
+      itemName: i.service.name,
+      categoryLabel: posCategoryLabel(posCategoryOf(i.service)),
+      uom: i.uom,
+      quantity: i.quantity,
+      noOfClothes: i.noOfClothes,
+    }))
+  )
+}
+
+/** Parse "YYYY-MM-DD" as an IST calendar day (noon IST keeps the date stable in any viewer timezone). */
+function parseDateOnly(value: unknown): Date | null | 'invalid' {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'invalid'
+  const d = new Date(`${value}T12:00:00+05:30`)
+  return Number.isNaN(d.getTime()) ? 'invalid' : d
+}
+
+const PAYMENT_METHODS = ['CASH', 'UPI', 'CARD'] as const
+
+/** Sequential, human-friendly walk-in order numbers (e.g. 100001, 100002 …). Caller must hold the order-number lock. */
+async function nextWalkInOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
+  const rows = await tx.$queryRaw<Array<{ n: bigint | number | string | null }>>`
+    SELECT MAX(CASE WHEN "orderNumber" ~ '^[0-9]{6,12}$' THEN "orderNumber"::bigint END) AS n FROM orders`
+  const last = rows[0]?.n == null ? 100000 : Number(rows[0].n)
+  return String(last + 1)
+}
+
+function respond(
+  order: WalkInOrder,
+  customerName: string,
+  phone: string,
+  duplicate: boolean,
+  delivery: { status: string; mode: string; detail?: string } | null = null
+) {
   const bill = toBill(order, customerName)
   const message = buildWalkInBillMessage(bill)
   return NextResponse.json({
     success: true,
     duplicate,
-    order: { id: order.id, orderNumber: order.orderNumber, status: order.status, paymentStatus: order.paymentStatus, storeId: order.storeId },
+    order: { id: order.id, orderNumber: order.orderNumber, status: order.status, paymentStatus: order.paymentStatus, paymentMethod: order.paymentMethod, storeId: order.storeId },
     bill,
     whatsapp: {
-      // Existing integration is click-to-chat: nothing is sent server-side.
+      // Automatic dispatch result (null for an already-created duplicate) + the manual wa.me share link.
       mode: 'click_to_chat',
       phone,
       message,
       url: buildWhatsAppSendUrl(phone, message),
+      delivery,
     },
+    tags: toTags(order, customerName),
   })
 }
 
 /**
  * POST /api/admin/orders/walk-in
- * Body: { storeId, customerName, phone, items: [{ serviceId, quantity }], idempotencyKey, notes?, couponCode?, otpToken? }
+ * Body: { storeId, customerName, phone, items: [{ serviceId, measure (No / Kg), noOfClothes?, remark? }], idempotencyKey,
+ *        notes?, couponCode?, otpToken?, pickupDate?, deliveryDate? (YYYY-MM-DD), pickupTime?, deliveryTime?,
+ *        paymentMethod? (CASH|UPI|CARD), markPaid? }
  * otpToken (from /api/otp/verify, purpose WALK_IN) is required unless the number belongs to an already-verified customer.
  * Prices and any coupon discount are always resolved server-side; client amounts are ignored.
  */
@@ -106,6 +180,26 @@ export async function POST(request: NextRequest) {
   }
   if (!idempotencyKey) return NextResponse.json({ error: 'idempotencyKey is required' }, { status: 400 })
 
+  const pickupDate = parseDateOnly(body?.pickupDate)
+  const deliveryDate = parseDateOnly(body?.deliveryDate)
+  if (pickupDate === 'invalid' || deliveryDate === 'invalid') {
+    return NextResponse.json({ error: 'Dates must be in YYYY-MM-DD format' }, { status: 400 })
+  }
+  if (pickupDate && deliveryDate && deliveryDate < pickupDate) {
+    return NextResponse.json({ error: 'Delivery date cannot be before the pickup date' }, { status: 400 })
+  }
+  const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) || null : null)
+  const pickupTime = clean(body?.pickupTime, 40)
+  const deliveryTime = clean(body?.deliveryTime, 40)
+  const paymentMethod = PAYMENT_METHODS.find((m) => m === String(body?.paymentMethod ?? '').toUpperCase()) ?? null
+  if (body?.paymentMethod && !paymentMethod) {
+    return NextResponse.json({ error: 'paymentMethod must be CASH, UPI or CARD' }, { status: 400 })
+  }
+  const markPaid = body?.markPaid === true
+  if (markPaid && !paymentMethod) {
+    return NextResponse.json({ error: 'Choose a payment method (Cash, UPI or Card) to mark the order as paid' }, { status: 400 })
+  }
+
   // Validate + merge duplicate lines for the same service.
   const parsedItems = parseWalkInItems(body?.items)
   if (!parsedItems.ok) return NextResponse.json({ error: parsedItems.error }, { status: parsedItems.status })
@@ -120,7 +214,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Resolve prices with the existing pricing rules (store override → franchise default → base).
-  const pricing = await priceWalkInItems(storeId, parsedItems.qtyByService)
+  const pricing = await priceWalkInItems(storeId, parsedItems.lines)
   if (!pricing.ok) return NextResponse.json({ error: pricing.error }, { status: pricing.status })
   const { prepared, computedItems, totals } = pricing
 
@@ -137,7 +231,7 @@ export async function POST(request: NextRequest) {
   const placeholderPasswordHash = await hashPassword(randomBytes(24).toString('hex'))
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const txResult = await runWithRetry(() => prisma.$transaction(async (tx) => {
       // 0. Serialise concurrent submissions (double-clicks, retries) for the same submission
       //    and the same phone number. Transaction-scoped Postgres advisory locks, auto-released.
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${'walkin-key:' + idempotencyKey}))`
@@ -148,7 +242,7 @@ export async function POST(request: NextRequest) {
         where: { idempotencyKey, storeId: store.id },
         include: orderInclude,
       })
-      if (already) return { order: already, duplicate: true }
+      if (already) return { orderId: already.id, duplicate: true }
 
       // 2. Customer — the mobile number must be OTP-verified before any order is created.
       //    A customer whose number is already verified is reused without a new OTP. Otherwise the
@@ -216,7 +310,8 @@ export async function POST(request: NextRequest) {
         : totals
 
       // 5. Order — same order-number convention and totals logic as existing admin orders.
-      const orderNumber = `WL-${Date.now()}-${Math.random().toString(36).substr(2, 4).toUpperCase()}`
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${'walkin-order-number'}))`
+      const orderNumber = await nextWalkInOrderNumber(tx)
       const created = await tx.order.create({
         data: {
           orderNumber,
@@ -231,6 +326,12 @@ export async function POST(request: NextRequest) {
           total: finalTotals.total,
           totalAmount: finalTotals.totalAmount,
           specialInstructions: notes ? `${WALK_IN_NOTE} ${notes}` : WALK_IN_NOTE,
+          pickupDate,
+          deliveryDate,
+          pickupTime,
+          deliveryTime,
+          paymentMethod,
+          paymentStatus: markPaid ? 'PAID' : 'PENDING',
           items: {
             create: prepared.map((p, i) => ({
               serviceId: p.serviceId,
@@ -239,6 +340,10 @@ export async function POST(request: NextRequest) {
               lineTotal: computedItems[i].lineTotal,
               price: computedItems[i].unitPrice,
               notes: '',
+              uom: p.uom,
+              measure: p.measure,
+              noOfClothes: p.noOfClothes,
+              remark: p.remark,
             })),
           },
         },
@@ -253,9 +358,11 @@ export async function POST(request: NextRequest) {
           channel: 'WALK_IN',
         })
       }
-      const order = await tx.order.findUniqueOrThrow({ where: { id: created.id }, include: orderInclude })
-      return { order, duplicate: false }
-    })
+      return { orderId: created.id, duplicate: false }
+    }, TX_OPTIONS))
+    // Re-read outside the transaction so the connection is released as early as possible.
+    const loaded = await prisma.order.findUniqueOrThrow({ where: { id: txResult.orderId }, include: orderInclude })
+    const result = { order: loaded, duplicate: txResult.duplicate }
 
     if (!result.duplicate) {
       await logActivity({
@@ -277,7 +384,23 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    return respond(result.order, customerName, phone, result.duplicate)
+    // Automatic WhatsApp dispatch of the itemized bill (never blocks or fails the order).
+    let delivery: { status: string; mode: string; detail?: string } | null = null
+    if (!result.duplicate) {
+      const bill = toBill(result.order, customerName)
+      delivery = await sendWhatsAppMessage({
+        to: phone,
+        text: buildWalkInBillMessage(bill),
+        meta: {
+          customerName,
+          orderNumber: result.order.orderNumber,
+          total: formatINRPlain(bill.total),
+          paymentStatus: bill.paymentStatus,
+        },
+      })
+    }
+
+    return respond(result.order, customerName, phone, result.duplicate, delivery)
   } catch (err) {
     // Invalid / expired / exhausted coupon: transaction rolled back, nothing written.
     if (isCouponError(err)) {
@@ -294,6 +417,14 @@ export async function POST(request: NextRequest) {
       if (existing) return respond(existing, customerName, phone, true)
     }
     console.error('Walk-in order creation failed:', err)
-    return NextResponse.json({ error: 'Failed to create walk-in order' }, { status: 500 })
+    // `code` is a non-sensitive diagnostic (Prisma error code / error class) so a failing install can be diagnosed
+    // from the browser or logs without database access. Schema drift shows up as P2021/P2022.
+    const code =
+      err instanceof Prisma.PrismaClientKnownRequestError
+        ? err.code
+        : err instanceof Error
+          ? err.name
+          : 'UNKNOWN'
+    return NextResponse.json({ error: 'Failed to create walk-in order', code }, { status: 500 })
   }
 }

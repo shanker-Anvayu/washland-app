@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import Link from 'next/link';
+import { POS_CATEGORIES } from '@/lib/pos-catalog';
 
 interface ServiceCategory {
     id: string;
@@ -23,6 +24,8 @@ export default function ServiceFormPage({ params }: { params: Promise<{ id: stri
         description: '',
         basePrice: '',
         categoryId: '',
+        uom: 'NOS',
+        posCategory: '',
         isActive: true
     });
 
@@ -65,6 +68,8 @@ export default function ServiceFormPage({ params }: { params: Promise<{ id: stri
                     description: s.description || '',
                     basePrice: s.basePrice.toString(),
                     categoryId: s.categoryId || '', // This might be empty if legacy
+                    uom: s.uom === 'KG' ? 'KG' : 'NOS',
+                    posCategory: s.posCategory || '',
                     isActive: s.isActive
                 });
             }
@@ -180,6 +185,34 @@ export default function ServiceFormPage({ params }: { params: Promise<{ id: stri
                                 style={inputStyle}
                                 placeholder="0.00"
                             />
+                        </div>
+
+                        {/* Unit of measure + walk-in POS category */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                            <div>
+                                <label style={labelStyle}>Billing unit (UOM)</label>
+                                <select
+                                    value={formData.uom}
+                                    onChange={(e) => setFormData({ ...formData, uom: e.target.value })}
+                                    style={inputStyle}
+                                >
+                                    <option value="NOS">Nos (per piece)</option>
+                                    <option value="KG">Kg (per kilogram)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style={labelStyle}>Walk-in POS category</label>
+                                <select
+                                    value={formData.posCategory}
+                                    onChange={(e) => setFormData({ ...formData, posCategory: e.target.value })}
+                                    style={inputStyle}
+                                >
+                                    <option value="">Auto (from name)</option>
+                                    {POS_CATEGORIES.map((c) => (
+                                        <option key={c.key} value={c.key}>{c.label}</option>
+                                    ))}
+                                </select>
+                            </div>
                         </div>
 
                         {/* Description */}

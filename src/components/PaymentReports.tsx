@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 
-type Period = "daily" | "monthly" | "quarterly"
+type Period = "daily" | "monthly" | "quarterly" | "custom"
 type PayKey = "CASH" | "UPI" | "CARD" | "ONLINE_OTHER"
 
 interface Report {
@@ -19,7 +19,13 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: "daily", label: "Daily" },
   { key: "monthly", label: "Monthly" },
   { key: "quarterly", label: "Quarterly" },
+  { key: "custom", label: "Custom Range" },
 ]
+
+/** Today's date as YYYY-MM-DD in IST (the business timezone), regardless of the browser's timezone. */
+function todayIst() {
+  return new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
+}
 
 const PAY_META: { key: PayKey; label: string; hint: string; color: string }[] = [
   { key: "CASH", label: "Cash", hint: "Pay on delivery / counter", color: "#059669" },
@@ -40,15 +46,25 @@ const card: React.CSSProperties = {
 export default function PaymentReports({ compact = false }: { compact?: boolean }) {
   const [period, setPeriod] = useState<Period>("daily")
   const [offset, setOffset] = useState(0)
+  const [fromDate, setFromDate] = useState(() => todayIst())
+  const [toDate, setToDate] = useState(() => todayIst())
   const [report, setReport] = useState<Report | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
 
+  const rangeError = period === "custom" ? (!fromDate || !toDate ? "Choose both From and To dates" : fromDate > toDate ? "The To date cannot be before the From date" : "") : ""
+
   const load = useCallback(async () => {
+    if (rangeError) {
+      setError(rangeError)
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError("")
     try {
-      const res = await fetch(`/api/admin/orders/analytics/report?period=${period}&offset=${offset}`)
+      const qs = period === "custom" ? `period=custom&from=${fromDate}&to=${toDate}` : `period=${period}&offset=${offset}`
+      const res = await fetch(`/api/admin/orders/analytics/report?${qs}`)
       const json = await res.json()
       if (!res.ok || !json.success) throw new Error(json?.error || "Failed to load report")
       setReport(json.report)
@@ -57,7 +73,7 @@ export default function PaymentReports({ compact = false }: { compact?: boolean 
     } finally {
       setLoading(false)
     }
-  }, [period, offset])
+  }, [period, offset, fromDate, toDate, rangeError])
 
   useEffect(() => {
     void load()
@@ -66,7 +82,7 @@ export default function PaymentReports({ compact = false }: { compact?: boolean 
   const exportCsv = () => {
     if (!report) return
     const rows: (string | number)[][] = [
-      ["Washland report", report.label, report.period],
+      ["Washland report", report.label, report.period === "custom" ? "custom range" : report.period],
       [],
       ["Orders", report.totals.orders],
       ["Revenue (INR)", Math.round(report.totals.revenue)],
@@ -128,12 +144,50 @@ export default function PaymentReports({ compact = false }: { compact?: boolean 
               </button>
             ))}
           </div>
-          <button aria-label="Previous period" onClick={() => setOffset((o) => o - 1)} style={navBtn}>‹</button>
-          <button aria-label="Next period" disabled={offset >= 0} onClick={() => setOffset((o) => Math.min(0, o + 1))} style={{ ...navBtn, opacity: offset >= 0 ? 0.4 : 1 }}>›</button>
+          {period !== "custom" && (
+            <>
+              <button aria-label="Previous period" onClick={() => setOffset((o) => o - 1)} style={navBtn}>‹</button>
+              <button aria-label="Next period" disabled={offset >= 0} onClick={() => setOffset((o) => Math.min(0, o + 1))} style={{ ...navBtn, opacity: offset >= 0 ? 0.4 : 1 }}>›</button>
+            </>
+          )}
           <button onClick={exportCsv} disabled={!report} style={actionBtn}>Export CSV</button>
           <button onClick={() => window.print()} style={actionBtn}>Print</button>
         </div>
       </div>
+
+      {period === "custom" && (
+        <div data-testid="custom-range" className="no-print" style={{ ...card, display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "flex-end" }}>
+          <label style={{ display: "grid", gap: 4, fontSize: "0.8rem", fontWeight: 600, color: "#475569" }}>
+            From Date
+            <input type="date" aria-label="From Date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} style={dateInput} />
+          </label>
+          <label style={{ display: "grid", gap: 4, fontSize: "0.8rem", fontWeight: 600, color: "#475569" }}>
+            To Date
+            <input type="date" aria-label="To Date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} style={dateInput} />
+          </label>
+          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+            {[
+              { label: "Today", days: 1 },
+              { label: "Last 3 days", days: 3 },
+              { label: "Last 7 days", days: 7 },
+              { label: "Last 30 days", days: 30 },
+            ].map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                style={actionBtn}
+                onClick={() => {
+                  const end = todayIst()
+                  setToDate(end)
+                  setFromDate(new Date(Date.parse(end + "T00:00:00Z") - (q.days - 1) * 86400_000).toISOString().slice(0, 10))
+                }}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {error ? (
         <div style={{ ...card, color: "#b91c1c" }}>{error}</div>
@@ -239,6 +293,7 @@ export default function PaymentReports({ compact = false }: { compact?: boolean 
 
 const navBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 8, border: "1px solid #d1d5db", background: "white", cursor: "pointer", fontSize: 18, lineHeight: 1 }
 const actionBtn: React.CSSProperties = { padding: "0.45rem 0.9rem", borderRadius: 8, border: "1px solid #d1d5db", background: "white", cursor: "pointer", fontWeight: 600, fontSize: "0.85rem", color: "#334155" }
+const dateInput: React.CSSProperties = { padding: "0.4rem 0.6rem", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.9rem" }
 const th: React.CSSProperties = { padding: "0.5rem 0.5rem", fontWeight: 600 }
 const td: React.CSSProperties = { padding: "0.55rem 0.5rem", color: "#111827" }
 

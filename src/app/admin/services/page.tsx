@@ -102,57 +102,24 @@ export default function AdminServicesPage() {
 
   const enabledCount = useMemo(() => services.filter((service) => service.isAvailable).length, [services])
 
-  function updateRow(serviceId: string, updater: (row: StoreServiceRow) => StoreServiceRow) {
-    setServices((prev) => prev.map((row) => (row.id === serviceId ? updater(row) : row)))
-  }
-
-  async function saveRow(serviceId: string) {
-    const row = services.find((item) => item.id === serviceId)
-    if (!row) return
-
+  // Store admins can only enable / disable a service. Prices are read-only here (Super Admin controls pricing);
+  // the API enforces the same rule with a 403.
+  async function toggleEnabled(serviceId: string, enabled: boolean) {
     setSavingId(serviceId)
     try {
       const response = await fetch(`/api/admin/store-services/${serviceId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          storeId,
-          isActive: row.storeOverride?.isActive ?? true,
-          price: row.storeOverride?.price ?? row.effectivePrice,
-        }),
+        body: JSON.stringify({ storeId, isActive: enabled }),
       })
       const payload = await response.json()
       if (!response.ok || !payload.success) {
-        throw new Error(payload.error || "Failed to save service")
+        throw new Error(payload.error || "Failed to update service")
       }
-      toast.success("Services", "Store service override saved")
+      toast.success("Services", enabled ? "Service enabled for this store" : "Service disabled for this store")
       await fetchServices(storeId)
     } catch (error) {
-      toast.error("Services", error instanceof Error ? error.message : "Failed to save service")
-    } finally {
-      setSavingId(null)
-    }
-  }
-
-  async function resetRow(serviceId: string) {
-    setSavingId(serviceId)
-    try {
-      const response = await fetch(`/api/admin/store-services/${serviceId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          storeId,
-          clearOverride: true,
-        }),
-      })
-      const payload = await response.json()
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.error || "Failed to reset service")
-      }
-      toast.success("Services", "Store override reset to franchise/global defaults")
-      await fetchServices(storeId)
-    } catch (error) {
-      toast.error("Services", error instanceof Error ? error.message : "Failed to reset service")
+      toast.error("Services", error instanceof Error ? error.message : "Failed to update service")
     } finally {
       setSavingId(null)
     }
@@ -179,7 +146,7 @@ export default function AdminServicesPage() {
         <div style={{ background: "white", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "1rem" }}>
           <h1 style={{ marginTop: 0, marginBottom: "0.4rem", color: "#0f172a" }}>Store Services & Pricing</h1>
           <p style={{ margin: 0, color: "#475569" }}>
-            Set store-specific service availability and pricing overrides.
+            Enable or disable services for this store. Prices are set by Washland head office and are read-only.
           </p>
           <div style={{ marginTop: "0.8rem", color: "#334155", fontSize: "0.92rem" }}>
             Enabled for this store: <strong>{enabledCount}</strong> / {services.length}
@@ -198,7 +165,6 @@ export default function AdminServicesPage() {
                   <th style={th}>Base Price</th>
                   <th style={th}>Store Price</th>
                   <th style={th}>Enabled</th>
-                  <th style={th}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -210,56 +176,23 @@ export default function AdminServicesPage() {
                     </td>
                     <td style={td}>{service.category}</td>
                     <td style={td}>INR {service.globalBasePrice.toFixed(2)}</td>
-                    <td style={td}>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={service.storeOverride?.price ?? service.effectivePrice}
-                        onChange={(event) => {
-                          const value = Number(event.target.value || 0)
-                          updateRow(service.id, (row) => ({
-                            ...row,
-                            storeOverride: {
-                              id: row.storeOverride?.id || `draft-${row.id}`,
-                              isActive: row.storeOverride?.isActive ?? true,
-                              price: value,
-                            },
-                          }))
-                        }}
-                        style={{ width: "130px", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "0.45rem 0.55rem" }}
-                      />
+                    <td style={td} data-testid={`store-price-${service.id}`}>
+                      INR {service.effectivePrice.toFixed(2)}
                     </td>
                     <td style={td}>
                       <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
                         <input
                           type="checkbox"
-                          checked={service.storeOverride?.isActive ?? true}
-                          disabled={!service.globalActive || (service.franchiseConfig ? !service.franchiseConfig.isActive : false)}
-                          onChange={(event) => {
-                            const checked = event.target.checked
-                            updateRow(service.id, (row) => ({
-                              ...row,
-                              storeOverride: {
-                                id: row.storeOverride?.id || `draft-${row.id}`,
-                                isActive: checked,
-                                price: row.storeOverride?.price ?? row.effectivePrice,
-                              },
-                            }))
-                          }}
+                          checked={service.isAvailable}
+                          disabled={
+                            savingId === service.id ||
+                            !service.globalActive ||
+                            (service.franchiseConfig ? !service.franchiseConfig.isActive : false)
+                          }
+                          onChange={(event) => void toggleEnabled(service.id, event.target.checked)}
                         />
                         {service.isAvailable ? "Enabled" : "Disabled"}
                       </label>
-                    </td>
-                    <td style={td}>
-                      <div style={{ display: "flex", gap: "0.5rem" }}>
-                        <button onClick={() => saveRow(service.id)} disabled={savingId === service.id} style={primaryBtn}>
-                          {savingId === service.id ? "Saving..." : "Save"}
-                        </button>
-                        <button onClick={() => resetRow(service.id)} disabled={savingId === service.id} style={secondaryBtn}>
-                          Reset
-                        </button>
-                      </div>
                     </td>
                   </tr>
                 ))}
@@ -284,24 +217,4 @@ const td: CSSProperties = {
   padding: "0.75rem",
   color: "#0f172a",
   verticalAlign: "top",
-}
-
-const primaryBtn: CSSProperties = {
-  border: "1px solid #1d4ed8",
-  background: "#1d4ed8",
-  color: "white",
-  borderRadius: "8px",
-  padding: "0.35rem 0.65rem",
-  fontSize: "0.82rem",
-  cursor: "pointer",
-}
-
-const secondaryBtn: CSSProperties = {
-  border: "1px solid #cbd5e1",
-  background: "white",
-  color: "#334155",
-  borderRadius: "8px",
-  padding: "0.35rem 0.65rem",
-  fontSize: "0.82rem",
-  cursor: "pointer",
 }

@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
 
   const parsed = parseWalkInItems(body?.items)
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status })
-  const pricing = await priceWalkInItems(storeId, parsed.qtyByService)
+  const pricing = await priceWalkInItems(storeId, parsed.lines)
   if (!pricing.ok) return NextResponse.json({ error: pricing.error }, { status: pricing.status })
 
   // Per-customer limits: look up (never create) the customer by phone, like the order endpoint.

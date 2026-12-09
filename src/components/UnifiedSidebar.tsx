@@ -94,6 +94,11 @@ export default React.memo(function UnifiedSidebar({
           ]
         },
         {
+          label: 'Customer History',
+          href: '/washland/customers',
+          icon: <UsersIcon />
+        },
+        {
           label: 'Referrals & Loyalty',
           href: '/washland/referrals',
           icon: <ReferralIcon />,

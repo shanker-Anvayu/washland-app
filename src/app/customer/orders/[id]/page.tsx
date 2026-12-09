@@ -10,6 +10,7 @@ import { Button, Card, buttonStyles } from "@/components/ui"
 import { OrderStatusBadge } from "@/components/customer/OrderParts"
 import { ArrowLeft } from "lucide-react"
 import OrderTotals from "@/components/orders/OrderTotals"
+import { itemLineTotal, itemQtyText } from "@/lib/walk-in"
 import { payWithRazorpay } from "@/lib/payments/client"
 import { statusLabel, type OrderStatusValue } from "@/lib/orderStatus"
 
@@ -246,9 +247,9 @@ export default function CustomerOrderDetailPage() {
                     {order.items.map((item) => (
                       <tr key={item.id} className="border-b border-slate-100">
                         <Td>{item.service?.name || "Unknown Service"}</Td>
-                        <Td>{item.quantity}</Td>
+                        <Td>{itemQtyText(item as any)}</Td>
                         <Td>INR {Number(item.price).toLocaleString("en-IN")}</Td>
-                        <Td>INR {(Number(item.price) * item.quantity).toLocaleString("en-IN")}</Td>
+                        <Td>INR {itemLineTotal(item as any).toLocaleString("en-IN")}</Td>
                       </tr>
                     ))}
                   </tbody>

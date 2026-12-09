@@ -104,12 +104,14 @@ export async function recomputeOrderTotals(orderId: string) {
         unitPrice: true,
         lineTotal: true,
         price: true,
+        measure: true,
       },
     })
 
     const normalizedItems = orderItems.map((item) => {
       const unitPrice = resolveLegacyUnitPrice(item)
-      const lineTotal = unitPrice.mul(item.quantity)
+      // Per-kg POS lines are billed on the exact weight (`measure`); `quantity` is only the rounded-up kg.
+      const lineTotal = item.measure ? unitPrice.mul(item.measure).toDecimalPlaces(2) : unitPrice.mul(item.quantity)
       return {
         id: item.id,
         quantity: item.quantity,

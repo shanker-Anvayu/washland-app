@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '../../../../../src/lib/prisma'
+import { isPosCategoryKey, normalizeUom } from '../../../../../src/lib/pos-catalog'
 import requireAdminHybrid from '../../../../../src/lib/hybrid-auth'
 
 export async function GET(req: Request) {
@@ -44,7 +45,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireAdminHybrid(req, ['SUPER_ADMIN', 'STORE_ADMIN'])
+    // Creating a catalog service sets its base price, so it is Super Admin only (store admins cannot edit prices).
+    const auth = await requireAdminHybrid(req, ['SUPER_ADMIN'])
     // Return any auth failure: 401 (not signed in) or 403 (role not allowed).
     if (auth instanceof NextResponse) return auth
 
@@ -55,8 +57,14 @@ export async function POST(req: Request) {
       basePrice,
       categoryId, // Expect categoryId
       category,   // Optional fallback/legacy
-      isActive = true
+      isActive = true,
+      uom,
+      posCategory
     } = body
+
+    if (posCategory !== undefined && posCategory !== null && posCategory !== '' && !isPosCategoryKey(posCategory)) {
+      return NextResponse.json({ error: 'Invalid POS category' }, { status: 400 })
+    }
 
     if (!name || !basePrice) {
       return NextResponse.json({ error: 'Name and base price are required' }, { status: 400 })
@@ -92,6 +100,8 @@ export async function POST(req: Request) {
         basePrice: price,
         categoryId: resolvedCategoryId,
         category: resolvedCategoryName || 'Uncategorized', // Maintain legacy field
+        uom: normalizeUom(uom),
+        posCategory: isPosCategoryKey(posCategory) ? posCategory : null,
         isActive
       },
       include: {

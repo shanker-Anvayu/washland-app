@@ -5,6 +5,7 @@ import { OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { logActivity } from '@/lib/activity-logger'
 import { isOrderStatus } from '@/lib/orderStatus'
 import { computeOrderItems, computeOrderTotals, normalizeCurrencyCode } from '@/lib/order-totals'
+import { customWindow } from '@/lib/report-periods'
 import { assertStoreInScope, isStoreScopeError, getScope, scopeWhereForOrders } from '@/lib/scope'
 
 export async function GET(request: NextRequest) {
@@ -21,8 +22,11 @@ export async function GET(request: NextRequest) {
     const storeId = searchParams.get('storeId')
     const userId = searchParams.get('userId')
     const lookup = searchParams.get('lookup')
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '20')
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1') || 1)
+    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get('limit') || '20') || 20))
+    // Custom date window on the order date: from/to are inclusive IST calendar days (YYYY-MM-DD).
+    const from = searchParams.get('from')
+    const to = searchParams.get('to')
 
     if (lookup === 'customers') {
       const customerWhere: Prisma.UserWhereInput = {
@@ -107,6 +111,21 @@ export async function GET(request: NextRequest) {
     
     if (userId) {
       andFilters.push({ userId })
+    }
+
+    if (from || to) {
+      const range = customWindow(from || to, to || from)
+      if (!range.ok) return NextResponse.json({ error: range.error }, { status: 400 })
+      // Only one bound given → open-ended on the other side.
+      const gte = from ? range.window.start : undefined
+      const lt = to ? range.window.end : undefined
+      if (from && to) {
+        const closed = customWindow(from, to)
+        if (!closed.ok) return NextResponse.json({ error: closed.error }, { status: 400 })
+        andFilters.push({ createdAt: { gte: closed.window.start, lt: closed.window.end } })
+      } else {
+        andFilters.push({ createdAt: { ...(gte ? { gte } : {}), ...(lt ? { lt } : {}) } })
+      }
     }
 
     const skip = (page - 1) * limit

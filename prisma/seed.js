@@ -189,7 +189,8 @@ async function seedCatalog() {
         servicesUpdated += 1;
       } else {
         await prisma.service.create({
-          data: payload,
+          // New services bill per kg when the catalog name says so; existing rows keep whatever UOM admins set.
+          data: { ...payload, uom: /\(per kg\)/i.test(serviceData.name) ? "KG" : "NOS" },
           select: { id: true },
         });
         servicesCreated += 1;

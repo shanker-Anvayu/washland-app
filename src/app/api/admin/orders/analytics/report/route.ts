@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireAdminHybrid } from "@/lib/hybrid-auth"
 import { prisma } from "@/lib/prisma"
-import { periodWindow, trendBuckets, type ReportPeriod } from "@/lib/report-periods"
+import { customTrendBuckets, customWindow, periodWindow, trendBuckets, type ReportPeriod } from "@/lib/report-periods"
 
 export const dynamic = "force-dynamic"
 
@@ -9,9 +9,11 @@ type Bucket = "CASH" | "UPI" | "CARD" | "ONLINE_OTHER"
 
 /**
  * GET /api/admin/orders/analytics/report?period=daily|monthly|quarterly&offset=0
+ * GET /api/admin/orders/analytics/report?period=custom&from=YYYY-MM-DD&to=YYYY-MM-DD   (inclusive IST days, max 366)
  *
  * Aggregates real orders for the window: totals, Cash / UPI / Card split, top services and a trend series.
- * - Cash  = orders with no captured gateway payment (pay on delivery, walk-in counter payments).
+ * - Walk-in orders record their counter payment method (CASH / UPI / CARD) and are bucketed by it.
+ * - Cash  = orders with no captured gateway payment and no recorded method (pay on delivery).
  * - UPI / Card = captured Razorpay payments, classified from the gateway's own `method` on the webhook event.
  * - Online (other) = captured online payments whose method the gateway has not reported (wallets, netbanking...).
  * Revenue excludes cancelled orders.
@@ -23,9 +25,16 @@ export async function GET(request: NextRequest) {
   try {
     const sp = request.nextUrl.searchParams
     const p = sp.get("period")
-    const period: ReportPeriod = p === "monthly" || p === "quarterly" ? p : "daily"
-    const offset = Math.max(-60, Math.min(0, Number.parseInt(sp.get("offset") || "0", 10) || 0))
-    const win = periodWindow(period, offset)
+    const period: ReportPeriod | "custom" = p === "monthly" || p === "quarterly" || p === "custom" ? p : "daily"
+    const offset = period === "custom" ? 0 : Math.max(-60, Math.min(0, Number.parseInt(sp.get("offset") || "0", 10) || 0))
+    let win
+    if (period === "custom") {
+      const custom = customWindow(sp.get("from"), sp.get("to"))
+      if (!custom.ok) return NextResponse.json({ success: false, error: custom.error }, { status: 400 })
+      win = custom.window
+    } else {
+      win = periodWindow(period, offset)
+    }
 
     const orders = await prisma.order.findMany({
       where: { createdAt: { gte: win.start, lt: win.end }, status: { not: "CANCELLED" } },
@@ -34,8 +43,9 @@ export async function GET(request: NextRequest) {
         createdAt: true,
         totalAmount: true,
         paymentStatus: true,
+        paymentMethod: true,
         payments: { where: { status: "CAPTURED" }, select: { providerPaymentId: true } },
-        items: { select: { quantity: true, price: true, service: { select: { name: true } } } },
+        items: { select: { quantity: true, lineTotal: true, price: true, service: { select: { name: true } } } },
       },
     })
 
@@ -57,6 +67,8 @@ export async function GET(request: NextRequest) {
     }
 
     const bucketOf = (o: (typeof orders)[number]): Bucket => {
+      const recorded = (o.paymentMethod ?? "").toUpperCase()
+      if (o.payments.length === 0 && (recorded === "CASH" || recorded === "UPI" || recorded === "CARD")) return recorded
       if (o.payments.length === 0) return "CASH"
       const method = o.payments.map((x) => (x.providerPaymentId ? methodByPayment.get(x.providerPaymentId) : undefined)).find(Boolean)
       if (method === "upi") return "UPI"
@@ -85,12 +97,13 @@ export async function GET(request: NextRequest) {
         const name = it.service?.name || "Unknown service"
         const row = services.get(name) || { name, quantity: 0, revenue: 0 }
         row.quantity += it.quantity
-        row.revenue += Number(it.price) * it.quantity
+        // lineTotal is exact for per-kg lines (quantity is the rounded-up kg); legacy rows have lineTotal 0.
+        row.revenue += Number(it.lineTotal) > 0 ? Number(it.lineTotal) : Number(it.price) * it.quantity
         services.set(name, row)
       }
     }
 
-    const trend = trendBuckets(period, win).map((b) => {
+    const trend = (period === "custom" ? customTrendBuckets(win) : trendBuckets(period, win)).map((b) => {
       const inB = orders.filter((o) => o.createdAt >= b.start && o.createdAt < b.end)
       return { label: b.label, orders: inB.length, revenue: inB.reduce((s, o) => s + Number(o.totalAmount), 0) }
     })

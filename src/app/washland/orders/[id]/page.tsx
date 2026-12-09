@@ -6,6 +6,9 @@ import { useParams, useRouter } from "next/navigation"
 import DashboardLayout from "@/components/DashboardLayout"
 import OrderTimeline from "@/components/orders/OrderTimeline"
 import OrderTotals from "@/components/orders/OrderTotals"
+import OrderShareActions from "@/components/orders/OrderShareActions"
+import { billFromOrderJson, itemLineTotal, itemQtyText } from "@/lib/walk-in"
+import { tagSourceFromOrderItems } from "@/lib/garment-tags"
 import { ORDER_STATUS_SEQUENCE, statusLabel, type OrderStatusValue } from "@/lib/orderStatus"
 
 interface OrderDetail {
@@ -22,6 +25,9 @@ interface OrderDetail {
   updatedAt: string
   pickupDate?: string | null
   deliveryDate?: string | null
+  pickupTime?: string | null
+  deliveryTime?: string | null
+  paymentMethod?: string | null
   specialInstructions?: string | null
   user: {
     id: string
@@ -48,9 +54,16 @@ interface OrderDetail {
     id: string
     quantity: number
     price: number
+    lineTotal?: number | string | null
+    uom?: string | null
+    measure?: number | string | null
+    noOfClothes?: number | null
+    remark?: string | null
     service: {
       id: string
       name: string
+      category?: string | null
+      posCategory?: string | null
     } | null
   }>
   pickupRider?: {
@@ -271,6 +284,10 @@ export default function WashlandOrderDetailPage() {
               />
             </Panel>
 
+            <Panel title="Share Bill & Garment Tags">
+              <OrderShareActions bill={billFromOrderJson(order)} tagSource={tagSourceFromOrderItems(order.items)} />
+            </Panel>
+
             <Panel title="Items and Totals">
               <table style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead>
@@ -285,9 +302,9 @@ export default function WashlandOrderDetailPage() {
                   {order.items.map((item) => (
                     <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                       <Td>{item.service?.name || "Unknown Service"}</Td>
-                      <Td>{item.quantity}</Td>
+                      <Td>{itemQtyText(item)}</Td>
                       <Td>INR {Number(item.price).toLocaleString("en-IN")}</Td>
-                      <Td>INR {(Number(item.price) * item.quantity).toLocaleString("en-IN")}</Td>
+                      <Td>INR {itemLineTotal(item).toLocaleString("en-IN")}</Td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import DashboardLayout from "@/components/DashboardLayout"
 import {
@@ -57,6 +57,11 @@ export default function WashlandOrdersPage() {
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedStatus, setSelectedStatus] = useState("all")
+  // Custom order-date window (inclusive days, YYYY-MM-DD). Empty = no date filter.
+  const [fromDate, setFromDate] = useState("")
+  const [toDate, setToDate] = useState("")
+  const [totalMatching, setTotalMatching] = useState(0)
+  const dateError = fromDate && toDate && fromDate > toDate ? "The To date cannot be before the From date" : ""
 
   useEffect(() => {
     const role = localStorage.getItem("userRole")
@@ -75,27 +80,44 @@ export default function WashlandOrdersPage() {
   useEffect(() => {
     if (!ready) return
     void fetchOrders()
-  }, [ready, selectedStatus, userRole, userEmail])
+  }, [ready, selectedStatus, fromDate, toDate, userRole, userEmail])
+
+  // Responses can arrive out of order when filters change quickly; only the latest request may update the list.
+  const requestSeq = useRef(0)
 
   async function fetchOrders() {
+    const seq = ++requestSeq.current
+    if (dateError) {
+      setOrders([])
+      setTotalMatching(0)
+      setLoading(false)
+      return
+    }
     try {
       setLoading(true)
-      const query = selectedStatus !== "all" ? `?status=${selectedStatus}` : ""
+      const params = new URLSearchParams({ limit: "500" })
+      if (selectedStatus !== "all") params.set("status", selectedStatus)
+      if (fromDate) params.set("from", fromDate)
+      if (toDate) params.set("to", toDate)
+      const query = `?${params.toString()}`
       const roleHeader = userRole === "washland" ? "SUPER_ADMIN" : userRole
       const response = await fetch(`/api/admin/orders${query}`, {
         headers: {
         },
       })
       const payload = await response.json()
+      if (seq !== requestSeq.current) return
       if (!response.ok) {
         throw new Error(payload?.error || "Failed to load orders")
       }
       setOrders(Array.isArray(payload?.orders) ? payload.orders : [])
+      setTotalMatching(Number(payload?.pagination?.total ?? 0))
     } catch (error) {
+      if (seq !== requestSeq.current) return
       console.error("Failed to fetch washland orders:", error)
       setOrders([])
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
   }
 
@@ -176,6 +198,42 @@ export default function WashlandOrdersPage() {
             ))}
           </select>
         </div>
+
+        <div data-testid="order-date-range" style={{ marginBottom: "1rem", display: "flex", gap: "0.75rem", alignItems: "flex-end", flexWrap: "wrap" }}>
+          <label style={{ display: "grid", gap: 4, color: "#374151", fontSize: "0.875rem", fontWeight: 500 }}>
+            From Date
+            <input type="date" aria-label="From Date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} style={dateInputStyle} />
+          </label>
+          <label style={{ display: "grid", gap: 4, color: "#374151", fontSize: "0.875rem", fontWeight: 500 }}>
+            To Date
+            <input type="date" aria-label="To Date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} style={dateInputStyle} />
+          </label>
+          {[1, 3, 7, 30].map((days) => (
+            <button
+              key={days}
+              type="button"
+              onClick={() => {
+                const end = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
+                setToDate(end)
+                setFromDate(new Date(Date.parse(end + "T00:00:00Z") - (days - 1) * 86400_000).toISOString().slice(0, 10))
+              }}
+              style={{ ...dateInputStyle, cursor: "pointer", background: "white" }}
+            >
+              {days === 1 ? "Today" : `Last ${days} days`}
+            </button>
+          ))}
+          {(fromDate || toDate) && (
+            <button type="button" onClick={() => { setFromDate(""); setToDate("") }} style={{ ...dateInputStyle, cursor: "pointer", background: "#f8fafc" }}>
+              Clear dates
+            </button>
+          )}
+          {dateError && <span role="alert" style={{ color: "#b91c1c", fontSize: "0.85rem" }}>{dateError}</span>}
+        </div>
+        {totalMatching > orders.length && (
+          <p style={{ margin: "0 0 0.75rem", color: "#92400e", fontSize: "0.85rem" }}>
+            Showing the latest {orders.length} of {totalMatching} matching orders — narrow the date range to see the rest.
+          </p>
+        )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
           <StatCard title="Total Orders" value={stats.total.toString()} />
@@ -273,6 +331,13 @@ export default function WashlandOrdersPage() {
       </div>
     </DashboardLayout>
   )
+}
+
+const dateInputStyle: React.CSSProperties = {
+  padding: "0.5rem 0.75rem",
+  borderRadius: "6px",
+  border: "1px solid #d1d5db",
+  fontSize: "0.875rem",
 }
 
 function StatCard({ title, value }: { title: string; value: string }) {

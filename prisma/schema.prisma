@@ -203,6 +203,10 @@ model Service {
   categoryId  String?
   serviceCategory ServiceCategory? @relation(fields: [categoryId], references: [id])
   isActive    Boolean  @default(true)
+  /// Unit of measure for POS billing: "NOS" (per piece) or "KG" (per kilogram).
+  uom         String   @default("NOS")
+  /// Walk-in POS category (DRY_CLEANING, EXPRESS, HOUSEHOLD, IRON_ONLY, WASH_AND_FOLD, WASH_AND_IRON). Null = derived from name/category.
+  posCategory String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -355,6 +359,9 @@ model Order {
   totalAmount     Decimal         // Changed from Decimal for SQLite compatibility
   pickupDate      DateTime?
   deliveryDate    DateTime?
+  pickupTime      String?       // free-text slot, e.g. "10:30"
+  deliveryTime    String?
+  paymentMethod   String?       // CASH | UPI | CARD (walk-in counter payments)
   pickedUpAt      DateTime?
   deliveredAt     DateTime?
   specialInstructions String?
@@ -388,6 +395,13 @@ model OrderItem {
   lineTotal Decimal   @default(0)
   price     Decimal   // Changed from Decimal for SQLite compatibility
   notes     String?
+  /// "NOS" or "KG" (snapshot of the service UOM at order time).
+  uom       String  @default("NOS")
+  /// Exact "No / Kg" entered at the counter (e.g. 2.5 kg). For NOS lines equals quantity.
+  measure   Decimal?
+  /// Number of individual garments (essential for KG lines, e.g. 1 kg = 25 clothes).
+  noOfClothes Int?
+  remark    String?
 
   @@map("order_items")
 }

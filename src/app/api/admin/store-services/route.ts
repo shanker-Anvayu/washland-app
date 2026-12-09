@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireRole } from "@/lib/rbac"
 import { getScope, scopeWhereForStores } from "@/lib/scope"
 import { prisma } from "@/lib/prisma"
+import { normalizeUom, posCategoryOf } from "@/lib/pos-catalog"
 import { listEffectiveServicesForStore } from "@/lib/service-pricing"
 
 async function resolveStoreId(requestedStoreId: string | null, scope: ReturnType<typeof getScope>) {
@@ -74,6 +75,12 @@ export async function GET(request: NextRequest) {
         description: record.service.description,
         category: record.service.serviceCategory?.name ?? record.service.category,
         categoryId: record.service.categoryId,
+        uom: normalizeUom((record.service as { uom?: string }).uom),
+        posCategory: posCategoryOf({
+          name: record.service.name,
+          category: record.service.serviceCategory?.name ?? record.service.category,
+          posCategory: (record.service as { posCategory?: string | null }).posCategory,
+        }),
         globalBasePrice: Number(record.service.basePrice),
         globalActive: record.service.isActive,
         franchiseConfig: record.franchiseConfig

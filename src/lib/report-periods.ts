@@ -64,3 +64,48 @@ export function trendBuckets(period: ReportPeriod, win: PeriodWindow): { key: st
   }
   return out
 }
+
+/* ------------------------------------------------------------------ custom ranges */
+
+export const MAX_CUSTOM_RANGE_DAYS = 366
+
+/**
+ * Inclusive IST calendar-day range from "YYYY-MM-DD" to "YYYY-MM-DD" (e.g. 2026-12-01 → 2026-12-12 covers
+ * 1 Dec 00:00 IST up to and including all of 12 Dec). `end` is exclusive, like the preset windows.
+ * Returns an error string for bad input (unparseable, reversed, or longer than a year).
+ */
+export function customWindow(from: string | null | undefined, to: string | null | undefined): { ok: true; window: PeriodWindow; days: number } | { ok: false; error: string } {
+  const parse = (v: string | null | undefined) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v ?? "")
+    if (!m) return null
+    const y = Number(m[1]), mo = Number(m[2]) - 1, d = Number(m[3])
+    const probe = new Date(Date.UTC(y, mo, d))
+    // Reject impossible dates such as 2026-02-31 (they would silently roll into March).
+    if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo || probe.getUTCDate() !== d) return null
+    return { y, mo, d }
+  }
+  const a = parse(from)
+  const b = parse(to)
+  if (!a || !b) return { ok: false, error: "Enter valid From and To dates" }
+  const start = fromIst(a.y, a.mo, a.d)
+  const end = fromIst(b.y, b.mo, b.d + 1)
+  if (end <= start) return { ok: false, error: "The To date cannot be before the From date" }
+  const days = Math.round((end.getTime() - start.getTime()) / 86400_000)
+  if (days > MAX_CUSTOM_RANGE_DAYS) return { ok: false, error: `Choose a range of at most ${MAX_CUSTOM_RANGE_DAYS} days` }
+  const fmt = (x: { y: number; mo: number; d: number }) => `${x.d} ${MONTHS[x.mo]} ${x.y}`
+  const label = days === 1 ? fmt(a) : `${fmt(a)} – ${fmt(b)}`
+  return { ok: true, window: { start, end, label }, days }
+}
+
+/** Trend buckets for a custom window: one per day (up to 62 days), otherwise one per week. */
+export function customTrendBuckets(win: PeriodWindow): { key: string; label: string; start: Date; end: Date }[] {
+  const days = Math.round((win.end.getTime() - win.start.getTime()) / 86400_000)
+  const step = days <= 62 ? 1 : 7
+  const out: { key: string; label: string; start: Date; end: Date }[] = []
+  for (let start = new Date(win.start), i = 0; start < win.end; start = new Date(start.getTime() + step * 86400_000), i++) {
+    const s = toIst(start)
+    const end = new Date(Math.min(start.getTime() + step * 86400_000, win.end.getTime()))
+    out.push({ key: String(i), label: `${s.getUTCDate()} ${MONTHS[s.getUTCMonth()]}`, start, end })
+  }
+  return out
+}

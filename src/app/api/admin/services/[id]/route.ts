@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminHybrid } from '@/lib/hybrid-auth'
+import { isPosCategoryKey, normalizeUom } from '@/lib/pos-catalog'
 import { prisma } from '@/lib/prisma'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -43,7 +44,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       basePrice,
       categoryId,
       category,
-      isActive
+      isActive,
+      uom,
+      posCategory
     } = body
 
     // Optional updates
@@ -52,6 +55,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (description !== undefined) updateData.description = description
     if (basePrice !== undefined) updateData.basePrice = parseFloat(basePrice)
     if (isActive !== undefined) updateData.isActive = isActive
+    if (uom !== undefined) updateData.uom = normalizeUom(uom)
+    if (posCategory !== undefined) {
+      if (posCategory === null || posCategory === '') updateData.posCategory = null
+      else if (isPosCategoryKey(posCategory)) updateData.posCategory = posCategory
+      else return NextResponse.json({ error: 'Invalid POS category' }, { status: 400 })
+    }
 
     // Handle Category update
     if (categoryId) {
