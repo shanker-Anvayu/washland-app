@@ -95,6 +95,10 @@ const input: CSSProperties = {
   fontSize: '0.92rem',
   boxSizing: 'border-box',
 }
+// One shared height so every control in the top bar (inputs, read-only date, LIST / PAYMENT) sits on the same baseline.
+const HEADER_H = '2.5rem'
+const headerField: CSSProperties = { ...input, height: HEADER_H, padding: '0 0.7rem' }
+const headerBtn: CSSProperties = { height: HEADER_H, padding: '0 1rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }
 const label: CSSProperties = { display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#475569', marginBottom: '0.25rem', textTransform: 'uppercase', letterSpacing: '0.03em' }
 const primaryBtn: CSSProperties = {
   backgroundColor: '#1e40af',
@@ -586,16 +590,16 @@ export default function WalkInOrderPage() {
           <div style={{ display: 'grid', gap: '1rem' }}>
             {/* ---------------------------------------------------------- Top bar */}
             <div style={{ ...card, display: 'grid', gap: '1rem' }}>
-              <div style={{ display: 'grid', gap: '0.9rem', gridTemplateColumns: 'minmax(260px, 2fr) repeat(auto-fit, minmax(130px, 1fr))', alignItems: 'start' }}>
+              <div style={{ display: 'grid', gap: '0.9rem', gridTemplateColumns: 'minmax(260px, 2fr) repeat(auto-fit, minmax(150px, 1fr))', alignItems: 'start' }}>
                 {/* Customer selector + quick create */}
                 <div style={{ position: 'relative' }}>
                   <label htmlFor="pos-customer" style={label}>Customer</label>
                   {customer ? (
                     <div data-testid="pos-selected-customer" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                      <div style={{ ...input, background: '#f8fafc', fontWeight: 600 }}>
+                      <div style={{ ...headerField, background: '#f8fafc', fontWeight: 600, display: 'flex', alignItems: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {customer.name} · +91 {customer.phone}
                       </div>
-                      <button type="button" style={{ ...secondaryBtn, padding: '0.5rem 0.7rem' }} onClick={clearCustomer} disabled={editLocked} aria-label="Change customer">
+                      <button type="button" style={{ ...secondaryBtn, ...headerBtn, padding: '0 0.7rem' }} onClick={clearCustomer} disabled={editLocked} aria-label="Change customer">
                         ✕
                       </button>
                     </div>
@@ -608,9 +612,9 @@ export default function WalkInOrderPage() {
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         autoComplete="off"
-                        style={input}
+                        style={headerField}
                       />
-                      <button type="button" data-testid="pos-add-customer" title="Create new customer" aria-label="Create new customer" style={{ ...primaryBtn, padding: '0.5rem 0.9rem', fontSize: '1.1rem' }} onClick={() => setShowCreate((v) => !v)}>
+                      <button type="button" data-testid="pos-add-customer" title="Create new customer" aria-label="Create new customer" style={{ ...primaryBtn, ...headerBtn, padding: '0 0.9rem', fontSize: '1.1rem' }} onClick={() => setShowCreate((v) => !v)}>
                         +
                       </button>
                     </div>
@@ -641,31 +645,35 @@ export default function WalkInOrderPage() {
 
                 <div>
                   <label style={label}>Order Date</label>
-                  <div data-testid="pos-order-date" style={{ ...input, background: '#f8fafc' }}>{formatTagDate(new Date())}</div>
+                  <div data-testid="pos-order-date" style={{ ...headerField, background: '#f8fafc', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }}>{formatTagDate(new Date())}</div>
                 </div>
                 <div>
                   <label htmlFor="pos-pickup-date" style={label}>Pickup Date</label>
-                  <input id="pos-pickup-date" type="date" value={pickupDate} onChange={(e) => setPickupDate(e.target.value)} disabled={editLocked} style={input} />
+                  <input id="pos-pickup-date" type="date" value={pickupDate} onChange={(e) => setPickupDate(e.target.value)} disabled={editLocked} style={headerField} />
                 </div>
                 <div>
                   <label htmlFor="pos-delivery-date" style={label}>Delivery Date</label>
-                  <input id="pos-delivery-date" type="date" value={deliveryDate} min={pickupDate || undefined} onChange={(e) => setDeliveryDate(e.target.value)} disabled={editLocked} style={input} />
+                  <input id="pos-delivery-date" type="date" value={deliveryDate} min={pickupDate || undefined} onChange={(e) => setDeliveryDate(e.target.value)} disabled={editLocked} style={headerField} />
                 </div>
                 <div>
                   <label htmlFor="pos-pickup-time" style={label}>Pickup Time</label>
-                  <input id="pos-pickup-time" type="time" value={pickupTime} onChange={(e) => setPickupTime(e.target.value)} disabled={editLocked} style={input} />
+                  <input id="pos-pickup-time" type="time" value={pickupTime} onChange={(e) => setPickupTime(e.target.value)} disabled={editLocked} style={headerField} />
                 </div>
                 <div>
                   <label htmlFor="pos-delivery-time" style={label}>Delivery Time</label>
-                  <input id="pos-delivery-time" type="time" value={deliveryTime} onChange={(e) => setDeliveryTime(e.target.value)} disabled={editLocked} style={input} />
+                  <input id="pos-delivery-time" type="time" value={deliveryTime} onChange={(e) => setDeliveryTime(e.target.value)} disabled={editLocked} style={headerField} />
                 </div>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-end', height: '100%' }}>
-                  <button type="button" data-testid="pos-list-btn" style={{ ...secondaryBtn, ...(showList ? { border: '1px solid #1e40af', color: '#1e40af' } : {}) }} onClick={toggleList} disabled={!customer}>
+                <div>
+                  {/* invisible label keeps LIST / PAYMENT on the same row as the input boxes */}
+                  <span style={{ ...label, visibility: 'hidden' }} aria-hidden="true">Actions</span>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'nowrap' }}>
+                  <button type="button" data-testid="pos-list-btn" style={{ ...secondaryBtn, ...headerBtn, ...(showList ? { border: '1px solid #1e40af', color: '#1e40af' } : {}) }} onClick={toggleList} disabled={!customer}>
                     LIST
                   </button>
-                  <button type="button" data-testid="pos-payment-btn" style={{ ...secondaryBtn, ...(showPayment || payMode !== 'LATER' ? { border: '1px solid #16a34a', color: '#15803d' } : {}) }} onClick={() => setShowPayment((v) => !v)} disabled={!customer}>
+                  <button type="button" data-testid="pos-payment-btn" style={{ ...secondaryBtn, ...headerBtn, ...(showPayment || payMode !== 'LATER' ? { border: '1px solid #16a34a', color: '#15803d' } : {}) }} onClick={() => setShowPayment((v) => !v)} disabled={!customer}>
                     PAYMENT{payMode !== 'LATER' ? ` · ${payMode}` : ''}
                   </button>
+                  </div>
                 </div>
               </div>
 

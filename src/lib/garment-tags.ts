@@ -88,8 +88,9 @@ export function tagLines(t: GarmentTag): string[] {
 
 /**
  * Self-contained printable document for a thermal label printer (58 mm roll by default).
- * Each tag is its own page (`page-break-after`) so the printer cuts between garments, and every tag ends
- * with the "------------" separator line.
+ * Tags flow continuously down one strip (no forced page break, so an A4 PDF export does not produce one
+ * mostly-empty page per garment). Each tag ends with the "------------" separator line and is never split
+ * across a page boundary (`break-inside: avoid`).
  */
 export function tagsToHtml(tags: GarmentTag[], widthMm = 58): string {
   const body = tags
@@ -102,9 +103,9 @@ export function tagsToHtml(tags: GarmentTag[], widthMm = 58): string {
     .join("")
   return `<!doctype html><html><head><meta charset="utf-8"><title>Garment tags</title><style>
 @page { size: ${widthMm}mm auto; margin: 2mm; }
-@media print { html, body { width: ${widthMm - 4}mm; } .tag { page-break-after: always; break-after: page; } .tag:last-child { page-break-after: auto; break-after: auto; } }
+@media print { html, body { width: ${widthMm - 4}mm; } }
 body { margin: 0; font-family: "Courier New", monospace; color: #000; }
-.tag { text-align: center; padding: 2mm 0; font-size: 12px; line-height: 1.35; }
+.tag { break-inside: avoid; page-break-inside: avoid; text-align: center; padding: 2mm 0; font-size: 12px; line-height: 1.35; }
 .item { font-weight: 700; font-size: 13px; }
 .brand { font-weight: 700; letter-spacing: 2px; }
 .line { word-break: break-word; }
