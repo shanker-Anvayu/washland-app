@@ -5,6 +5,7 @@ import { requireAdminHybrid } from "@/lib/hybrid-auth"
 import { getScope, scopeWhereForOrders } from "@/lib/scope"
 import { normalizeIndianMobileE164 } from "@/lib/phone"
 import { balancesFor, customerPhoneWhere, customerSelect, displayName, localPhoneOf } from "@/lib/customer-lookup"
+import { WALK_IN_ADDRESS_TITLE } from "@/lib/walk-in"
 
 export const dynamic = "force-dynamic"
 
@@ -41,7 +42,16 @@ export async function GET(request: NextRequest) {
 
   const users = await prisma.user.findMany({
     where: { isActive: true, OR: clauses },
-    select: customerSelect,
+    select: {
+      ...customerSelect,
+      // Saved delivery addresses (the store-counter "Walk-in" address is implicit and not listed).
+      addresses: {
+        where: { title: { not: WALK_IN_ADDRESS_TITLE } },
+        select: { id: true, title: true, street: true, city: true, state: true, zipCode: true, isDefault: true },
+        orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
+        take: 10,
+      },
+    },
     orderBy: [{ phoneVerifiedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
     take: 15,
   })
@@ -56,6 +66,7 @@ export async function GET(request: NextRequest) {
       verified: Boolean(u.verifiedPhone),
       advance: balances.get(u.id)?.advance ?? 0,
       outstanding: balances.get(u.id)?.outstanding ?? 0,
+      addresses: u.addresses,
     })),
   })
 }

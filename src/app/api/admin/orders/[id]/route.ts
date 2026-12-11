@@ -8,6 +8,7 @@ import { canTransition, isOrderStatus, type OrderStatusValue } from '@/lib/order
 import { recomputeOrderTotals } from '@/lib/order-totals'
 import { getScope, scopeWhereForOrders } from '@/lib/scope'
 import { releaseCouponForOrderInTx } from '@/lib/coupons'
+import { invoicePath } from '@/lib/invoice-link'
 import { refundCancelledOrder } from '@/lib/payments/service'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -100,7 +101,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         success: true,
         order: {
           ...order,
-          latestRiderUpdate
+          latestRiderUpdate,
+          // Signed, shareable invoice page (relative; the browser resolves it against its own origin).
+          invoiceUrl: invoicePath(order.id),
         },
         message: 'Order retrieved successfully'
       })

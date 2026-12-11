@@ -12,6 +12,7 @@ import { tagSourceFromOrderItems } from "@/lib/garment-tags"
 import { ORDER_STATUS_SEQUENCE, statusLabel, type OrderStatusValue } from "@/lib/orderStatus"
 
 interface OrderDetail {
+  invoiceUrl?: string | null
   id: string
   orderNumber: string
   status: OrderStatusValue
@@ -168,7 +169,7 @@ export default function WashlandOrderDetailPage() {
       if (!response.ok) {
         throw new Error(payload?.error || "Failed to update status")
       }
-      setOrder(payload.order)
+      setOrder((prev) => ({ ...payload.order, invoiceUrl: payload.order?.invoiceUrl ?? prev?.invoiceUrl ?? null }))
       setStatus(payload.order.status)
       setNote("")
       await fetchActivities()

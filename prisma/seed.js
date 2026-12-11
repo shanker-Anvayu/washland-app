@@ -1,4 +1,5 @@
 const { PrismaClient } = require("@prisma/client");
+const { applyRateCard } = require("./rate-card");
 
 const prisma = new PrismaClient();
 
@@ -7,13 +8,7 @@ const catalog = [
     name: "Everyday Laundry",
     description: "Regular laundry services for daily wear. Good candidate for recurring plans.",
     services: [
-      {
-        name: "Wash & Fold (per kg)",
-        basePrice: 79,
-        serviceType: "PER_KG",
-        notes: "Everyday laundry washed, dried and folded, priced by weight.",
-        futureTags: ["everyday", "subscription_candidate"],
-      },
+      // Per-kg laundry (Wash & Fold / Wash & Iron / Steam Iron) lives in prisma/rate-card.js.
       {
         name: "Wash & Fold (per piece)",
         basePrice: 20,
@@ -246,6 +241,9 @@ async function main() {
   await fixServiceNames();
   await seedCatalog();
   await retireServices();
+  // Full Washland rate card. Existing prices are kept so re-seeding never overwrites Super Admin edits;
+  // use scripts/seed-rate-card.js to (re)apply rate-card prices.
+  await applyRateCard(prisma, { keepPrices: true });
 }
 
 main()

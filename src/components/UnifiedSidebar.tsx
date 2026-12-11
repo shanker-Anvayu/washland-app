@@ -133,8 +133,7 @@ export default React.memo(function UnifiedSidebar({
           icon: <OrdersIcon />,
           children: [
             { label: 'All Orders', href: '/admin/orders', icon: <ListIcon /> },
-            { label: 'Create Order', href: '/admin/orders/new', icon: <PlusIcon /> },
-            { label: 'New Walk-in Order', href: '/admin/orders/walk-in', icon: <PlusIcon /> },
+            { label: 'Create New Order', href: '/admin/orders/new', icon: <PlusIcon /> },
             { label: 'Order History', href: '/admin/orders/history', icon: <HistoryIcon /> }
           ]
         },

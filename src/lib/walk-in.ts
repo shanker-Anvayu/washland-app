@@ -9,6 +9,7 @@
  * (WHATSAPP_MODE) and (b) always shareable manually through a wa.me click-to-chat link
  * pre-filled with the itemized receipt.
  */
+import { serviceDisplayName } from './pos-catalog'
 
 export const WALK_IN_ADDRESS_TITLE = 'Walk-in'
 export const WALK_IN_NOTE = '[Walk-in Order]'
@@ -104,6 +105,16 @@ export interface WalkInBill {
   paymentStatus: string
   paymentMethod?: string | null
   status: string
+  /** Shareable invoice link (absolute, or a path the browser resolves against its origin). */
+  invoiceUrl?: string | null
+}
+
+/** Amount received vs. still to collect. Orders are paid in full or not at all (paymentStatus). */
+export function paidAndDue(bill: Pick<WalkInBill, "total" | "paymentStatus" | "status">): { paid: number; due: number } {
+  const total = Number(bill.total || 0)
+  if (bill.paymentStatus === "PAID") return { paid: total, due: 0 }
+  if (bill.paymentStatus === "REFUNDED" || bill.status === "CANCELLED") return { paid: 0, due: 0 }
+  return { paid: 0, due: total }
 }
 
 export function formatINR(value: number): string {
@@ -165,9 +176,11 @@ export function buildWalkInBillMessage(bill: WalkInBill): string {
   out.push(
     `*Grand Total: ${formatINR(bill.total)}*`,
     ``,
-    `Payment: ${bill.paymentStatus}${bill.paymentMethod ? ` (${bill.paymentMethod})` : ""}`,
-    `Order status: ${bill.status}`
+    `Payment: ${bill.paymentStatus}${bill.paymentMethod ? ` (${bill.paymentMethod})` : ""}`
   )
+  const { paid, due } = paidAndDue(bill)
+  out.push(`Paid: ${formatINR(paid)}`, `Balance due: ${formatINR(due)}`, `Order status: ${bill.status}`)
+  if (bill.invoiceUrl && /^https?:\/\//.test(bill.invoiceUrl)) out.push(``, `View invoice: ${bill.invoiceUrl}`)
   if (bill.storePhone) out.push(``, `Questions? Call ${bill.storePhone}`)
   out.push(`Thank you for choosing Washland!`)
   return out.join("\n")
@@ -191,7 +204,7 @@ export function billFromOrderJson(order: any): WalkInBill {
     pickupTime: order?.pickupTime ?? null,
     deliveryTime: order?.deliveryTime ?? null,
     lines: (order?.items ?? []).map((i: any) => ({
-      name: i?.service?.name ?? "Service",
+      name: i?.service?.name ? serviceDisplayName(i.service) : "Service",
       quantity: Number(i?.quantity ?? 0),
       unitPrice: Number(i?.unitPrice ?? i?.price ?? 0),
       lineTotal: Number(i?.lineTotal ?? Number(i?.price ?? 0) * Number(i?.quantity ?? 0)),
@@ -208,6 +221,7 @@ export function billFromOrderJson(order: any): WalkInBill {
     paymentStatus: String(order?.paymentStatus ?? "PENDING"),
     paymentMethod: order?.paymentMethod ?? null,
     status: String(order?.status ?? ""),
+    invoiceUrl: typeof order?.invoiceUrl === "string" ? order.invoiceUrl : null,
   }
 }
 

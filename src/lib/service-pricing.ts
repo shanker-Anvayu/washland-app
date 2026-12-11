@@ -82,6 +82,9 @@ export async function assertStoreExistsAndActive(storeId: string) {
       id: true,
       name: true,
       isActive: true,
+      city: true,
+      state: true,
+      zipCode: true,
     },
   })
 

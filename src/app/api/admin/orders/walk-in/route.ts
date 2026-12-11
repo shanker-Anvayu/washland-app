@@ -13,7 +13,8 @@ import { AmbiguousPhoneError, findVerifiedCustomer, resolveCustomerForVerifiedPh
 import { logActivity } from '@/lib/activity-logger'
 import { sendWhatsAppMessage } from '@/lib/whatsapp'
 import { buildGarmentTags } from '@/lib/garment-tags'
-import { posCategoryLabel, posCategoryOf } from '@/lib/pos-catalog'
+import { serviceDisplayName } from '@/lib/pos-catalog'
+import { invoiceUrl } from '@/lib/invoice-link'
 import {
   WALK_IN_ADDRESS_TITLE,
   WALK_IN_NOTE,
@@ -53,7 +54,7 @@ const orderInclude = {
 
 type WalkInOrder = Prisma.OrderGetPayload<{ include: typeof orderInclude }>
 
-function toBill(order: WalkInOrder, customerName: string): WalkInBill {
+function toBill(order: WalkInOrder, customerName: string, origin?: string): WalkInBill {
   return {
     orderNumber: order.orderNumber,
     customerName,
@@ -66,7 +67,7 @@ function toBill(order: WalkInOrder, customerName: string): WalkInBill {
     pickupTime: order.pickupTime,
     deliveryTime: order.deliveryTime,
     lines: order.items.map((i) => ({
-      name: i.service.name,
+      name: serviceDisplayName(i.service),
       quantity: i.quantity,
       unitPrice: Number(i.unitPrice),
       lineTotal: Number(i.lineTotal),
@@ -83,6 +84,7 @@ function toBill(order: WalkInOrder, customerName: string): WalkInBill {
     paymentStatus: order.paymentStatus,
     paymentMethod: order.paymentMethod,
     status: order.status,
+    invoiceUrl: invoiceUrl(order.id, origin),
   }
 }
 
@@ -91,7 +93,8 @@ function toTags(order: WalkInOrder, customerName: string) {
     { orderNumber: order.orderNumber, customerName, date: order.createdAt },
     order.items.map((i) => ({
       itemName: i.service.name,
-      categoryLabel: posCategoryLabel(posCategoryOf(i.service)),
+      category: i.service.category,
+      posCategory: i.service.posCategory,
       uom: i.uom,
       quantity: i.quantity,
       noOfClothes: i.noOfClothes,
@@ -109,6 +112,13 @@ function parseDateOnly(value: unknown): Date | null | 'invalid' {
 
 const PAYMENT_METHODS = ['CASH', 'UPI', 'CARD'] as const
 
+class AddressNotFoundError extends Error {
+  constructor() {
+    super('The selected address does not belong to this customer. Choose the address again.')
+    this.name = 'AddressNotFoundError'
+  }
+}
+
 /** Sequential, human-friendly walk-in order numbers (e.g. 100001, 100002 …). Caller must hold the order-number lock. */
 async function nextWalkInOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
   const rows = await tx.$queryRaw<Array<{ n: bigint | number | string | null }>>`
@@ -122,9 +132,10 @@ function respond(
   customerName: string,
   phone: string,
   duplicate: boolean,
+  origin: string,
   delivery: { status: string; mode: string; detail?: string } | null = null
 ) {
-  const bill = toBill(order, customerName)
+  const bill = toBill(order, customerName, origin)
   const message = buildWalkInBillMessage(bill)
   return NextResponse.json({
     success: true,
@@ -147,7 +158,9 @@ function respond(
  * POST /api/admin/orders/walk-in
  * Body: { storeId, customerName, phone, items: [{ serviceId, measure (No / Kg), noOfClothes?, remark? }], idempotencyKey,
  *        notes?, couponCode?, otpToken?, pickupDate?, deliveryDate? (YYYY-MM-DD), pickupTime?, deliveryTime?,
- *        paymentMethod? (CASH|UPI|CARD), markPaid? }
+ *        paymentMethod? (CASH|UPI|CARD), markPaid?, addressId? }
+ * addressId (optional) must be one of the customer's own saved addresses (pickup / delivery at home); without it the
+ * order is booked at the store counter (the store's own address, title "Walk-in").
  * otpToken (from /api/otp/verify, purpose WALK_IN) is required unless the number belongs to an already-verified customer.
  * Prices and any coupon discount are always resolved server-side; client amounts are ignored.
  */
@@ -196,6 +209,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'paymentMethod must be CASH, UPI or CARD' }, { status: 400 })
   }
   const markPaid = body?.markPaid === true
+  const requestedAddressId = typeof body?.addressId === 'string' && body.addressId.trim() ? body.addressId.trim().slice(0, 64) : null
+  const origin = request.nextUrl.origin
   if (markPaid && !paymentMethod) {
     return NextResponse.json({ error: 'Choose a payment method (Cash, UPI or Card) to mark the order as paid' }, { status: 400 })
   }
@@ -280,11 +295,19 @@ export async function POST(request: NextRequest) {
         })
       }
 
-      // 3. Walk-in "address" = the store itself (Order.addressId is required).
-      let address = await tx.address.findFirst({
-        where: { userId: customer.id, title: WALK_IN_ADDRESS_TITLE, street: store.address, zipCode: store.zipCode },
-        select: { id: true },
-      })
+      // 3. Address: a saved customer address when one was chosen (must belong to THIS customer), otherwise
+      //    the walk-in "address" = the store itself (Order.addressId is required).
+      let address: { id: string } | null = null
+      if (requestedAddressId) {
+        address = await tx.address.findFirst({ where: { id: requestedAddressId, userId: customer.id }, select: { id: true } })
+        if (!address) throw new AddressNotFoundError()
+      }
+      if (!address) {
+        address = await tx.address.findFirst({
+          where: { userId: customer.id, title: WALK_IN_ADDRESS_TITLE, street: store.address, zipCode: store.zipCode },
+          select: { id: true },
+        })
+      }
       if (!address) {
         address = await tx.address.create({
           data: {
@@ -387,7 +410,7 @@ export async function POST(request: NextRequest) {
     // Automatic WhatsApp dispatch of the itemized bill (never blocks or fails the order).
     let delivery: { status: string; mode: string; detail?: string } | null = null
     if (!result.duplicate) {
-      const bill = toBill(result.order, customerName)
+      const bill = toBill(result.order, customerName, origin)
       delivery = await sendWhatsAppMessage({
         to: phone,
         text: buildWalkInBillMessage(bill),
@@ -400,8 +423,11 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    return respond(result.order, customerName, phone, result.duplicate, delivery)
+    return respond(result.order, customerName, phone, result.duplicate, origin, delivery)
   } catch (err) {
+    if (err instanceof AddressNotFoundError) {
+      return NextResponse.json({ error: err.message, code: 'ADDRESS_NOT_FOUND' }, { status: 400 })
+    }
     // Invalid / expired / exhausted coupon: transaction rolled back, nothing written.
     if (isCouponError(err)) {
       return NextResponse.json({ error: err.message, couponError: err.code }, { status: 400 })
@@ -414,7 +440,7 @@ export async function POST(request: NextRequest) {
     // A concurrent duplicate submission can hit the unique (userId, idempotencyKey) constraint.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       const existing = await prisma.order.findFirst({ where: { idempotencyKey }, include: orderInclude })
-      if (existing) return respond(existing, customerName, phone, true)
+      if (existing) return respond(existing, customerName, phone, true, origin)
     }
     console.error('Walk-in order creation failed:', err)
     // `code` is a non-sensitive diagnostic (Prisma error code / error class) so a failing install can be diagnosed

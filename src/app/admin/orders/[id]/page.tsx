@@ -17,6 +17,7 @@ import {
 } from "@/lib/orderStatus"
 
 interface OrderDetail {
+  invoiceUrl?: string | null
   id: string
   orderNumber: string
   status: OrderStatusValue
@@ -171,7 +172,7 @@ export default function StoreAdminOrderDetailPage() {
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload?.error || "Failed to update status")
-      setOrder(payload.order)
+      setOrder((prev) => ({ ...payload.order, invoiceUrl: payload.order?.invoiceUrl ?? prev?.invoiceUrl ?? null }))
       setNextStatus(payload.order.status)
       setNote("")
       toast.success("Updated", `Order moved to ${statusLabel(payload.order.status)}`)

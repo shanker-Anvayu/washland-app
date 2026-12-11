@@ -68,6 +68,9 @@ export async function GET(request: NextRequest) {
       store: {
         id: store.id,
         name: store.name,
+        city: store.city,
+        state: store.state,
+        zipCode: store.zipCode,
       },
       services: records.map((record) => ({
         id: record.service.id,

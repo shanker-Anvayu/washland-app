@@ -12,6 +12,7 @@
     "postinstall": "prisma generate",
     "prisma:generate": "npx prisma generate",
     "prisma:seed": "npx prisma db seed",
+    "seed:rate-card": "node scripts/seed-rate-card.js",
     "prisma:migrate:dev": "npx prisma migrate dev --name init --preview-feature",
     "prisma:migrate:deploy": "npx prisma migrate deploy",
     "prisma:studio": "npx prisma studio"

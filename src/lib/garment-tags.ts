@@ -1,19 +1,36 @@
 /**
  * Thermal garment tag generation (client + server safe).
  *
- * One tag per garment:
- *  - KG lines  → "No Of Clothes" tags, numbered 1/N … N/N  (N = clothes count)
- *  - NOS lines → quantity tags,          numbered 1/N … N/N  (N = quantity)
+ * One tag per garment, numbered across the WHOLE order (1/N … N/N, N = total pieces) so the counter can check
+ * that every piece of an order is together:
+ *  - KG lines  → one tag per "No Of Clothes" (a bag with no clothes count still gets 1 tag)
+ *  - NOS lines → one tag per quantity
+ *
+ * Tag layout (7 lines):
+ *   Adult (Wash&Fold)      <Segment> (<Category>)
+ *   Wash and Fold 1/25     <Service/Category> <PieceIndex>/<TotalPieces>
+ *   103840                 <OrderNumber>
+ *   WASHLAND
+ *   2 NAVEEN GOUD          <CustomerCode/Name>
+ *   Wed 09 Dec 2026        <FormattedDate>
+ *   ----------------
  */
-import { posCategoryLabel, posCategoryOf, normalizeUom } from "@/lib/pos-catalog"
+import {
+  TAG_CATEGORY_SHORT,
+  normalizeUom,
+  posCategoryLabel,
+  posCategoryOf,
+  segmentLabel,
+  segmentOf,
+} from "@/lib/pos-catalog"
 
-export const TAG_SEPARATOR = "------------"
+export const TAG_SEPARATOR = "----------------"
 export const MAX_TAGS_PER_ORDER = 2000
+export const TAG_WIDTHS_MM = [58, 80] as const
+export type TagWidthMm = (typeof TAG_WIDTHS_MM)[number]
 
 export interface TagSourceLine {
   itemName: string
-  /** Service category label shown on the tag, e.g. "Wash and Fold". Derived when omitted. */
-  categoryLabel?: string
   category?: string | null
   posCategory?: string | null
   uom: string
@@ -23,12 +40,17 @@ export interface TagSourceLine {
 }
 
 export interface GarmentTag {
-  itemName: string
-  categoryLine: string // e.g. "Wash and Fold 1/25"
+  /** Line 1, e.g. "Mens (DryClean)" / "Adult (Wash&Fold)". */
+  headerLine: string
+  /** Line 2, e.g. "Wash and Fold 1/25" / "Shirt 3/12". */
+  pieceLine: string
   orderNumber: string
   brand: "WASHLAND"
-  customerName: string
+  /** Line 5, e.g. "2 NAVEEN GOUD" (customer code, when there is one, + name). */
+  customerLine: string
   dateLabel: string // e.g. "Wed 09 Dec 2026"
+  /** Kept for previews / search; not printed on its own line. */
+  itemName: string
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -53,67 +75,85 @@ export function tagCountForLine(line: Pick<TagSourceLine, "uom" | "quantity" | "
 }
 
 export function buildGarmentTags(
-  order: { orderNumber: string; customerName: string; date: string | Date },
+  order: { orderNumber: string; customerName: string; customerCode?: string | number | null; date: string | Date },
   lines: TagSourceLine[]
 ): GarmentTag[] {
   const dateLabel = formatTagDate(order.date)
-  const customerName = (order.customerName || "").trim().toUpperCase()
+  const name = (order.customerName || "").trim().toUpperCase()
+  const code = order.customerCode != null && String(order.customerCode).trim() ? String(order.customerCode).trim() : ""
+  const customerLine = code ? `${code} ${name}` : name
+
+  const counts = lines.map(tagCountForLine)
+  const total = Math.min(
+    counts.reduce((a, b) => a + b, 0),
+    MAX_TAGS_PER_ORDER
+  )
+
   const tags: GarmentTag[] = []
-  for (const line of lines) {
-    const total = tagCountForLine(line)
-    const category =
-      line.categoryLabel ||
-      posCategoryLabel(posCategoryOf({ name: line.itemName, category: line.category, posCategory: line.posCategory }))
-    for (let i = 1; i <= total; i++) {
-      if (tags.length >= MAX_TAGS_PER_ORDER) return tags
+  lines.forEach((line, li) => {
+    const key = posCategoryOf({ name: line.itemName, category: line.category, posCategory: line.posCategory })
+    const isKg = normalizeUom(line.uom) === "KG"
+    const headerLine = `${segmentLabel(segmentOf({ category: line.category }))} (${TAG_CATEGORY_SHORT[key]})`
+    // Kg lines are a bag of mixed clothes → the service name; piece lines name the garment.
+    const pieceName = isKg ? posCategoryLabel(key) : line.itemName
+    for (let i = 0; i < counts[li]; i++) {
+      if (tags.length >= total) return
       tags.push({
-        itemName: line.itemName,
-        categoryLine: `${category} ${i}/${total}`,
+        headerLine,
+        pieceLine: `${pieceName} ${tags.length + 1}/${total}`,
         orderNumber: order.orderNumber,
         brand: "WASHLAND",
-        customerName,
+        customerLine,
         dateLabel,
+        itemName: line.itemName,
       })
     }
-  }
+  })
   return tags
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
-/** One tag as plain text lines (also what is printed). */
+/** One tag as plain text lines (exactly what is printed). */
 export function tagLines(t: GarmentTag): string[] {
-  return [t.itemName, t.categoryLine, t.orderNumber, t.brand, t.customerName, t.dateLabel, TAG_SEPARATOR]
+  return [t.headerLine, t.pieceLine, t.orderNumber, t.brand, t.customerLine, t.dateLabel, TAG_SEPARATOR]
+}
+
+export function normalizeTagWidth(value: unknown): TagWidthMm {
+  return Number(value) === 80 ? 80 : 58
 }
 
 /**
- * Self-contained printable document for a thermal label printer (58 mm roll by default).
+ * Self-contained printable document for a thermal label printer (58 mm or 80 mm roll).
  * Tags flow continuously down one strip (no forced page break, so an A4 PDF export does not produce one
- * mostly-empty page per garment). Each tag ends with the "------------" separator line and is never split
- * across a page boundary (`break-inside: avoid`).
+ * mostly-empty page per garment). Each tag ends with the separator line and is never split across a page
+ * boundary (`break-inside: avoid`).
  */
-export function tagsToHtml(tags: GarmentTag[], widthMm = 58): string {
+export function tagsToHtml(tags: GarmentTag[], widthMm: number = 58): string {
+  const w = normalizeTagWidth(widthMm)
+  const font = w === 80 ? 14 : 12
   const body = tags
     .map(
       (t) =>
         `<div class="tag">${tagLines(t)
-          .map((l, i) => `<div class="${i === 0 ? "item" : i === 3 ? "brand" : "line"}">${esc(l)}</div>`)
+          .map((l, i) => `<div class="${i === 0 || i === 1 ? "strong" : i === 3 ? "brand" : "line"}">${esc(l)}</div>`)
           .join("")}</div>`
     )
     .join("")
   return `<!doctype html><html><head><meta charset="utf-8"><title>Garment tags</title><style>
-@page { size: ${widthMm}mm auto; margin: 2mm; }
-@media print { html, body { width: ${widthMm - 4}mm; } }
-body { margin: 0; font-family: "Courier New", monospace; color: #000; }
-.tag { break-inside: avoid; page-break-inside: avoid; text-align: center; padding: 2mm 0; font-size: 12px; line-height: 1.35; }
-.item { font-weight: 700; font-size: 13px; }
+@page { size: ${w}mm auto; margin: 2mm; }
+html, body { width: ${w - 4}mm; }
+body { margin: 0 auto; font-family: "Courier New", monospace; color: #000; background: #fff; }
+.tag { break-inside: avoid; page-break-inside: avoid; text-align: center; padding: 1.5mm 0 0; font-size: ${font}px; line-height: 1.35; }
+.strong { font-weight: 700; word-break: break-word; }
 .brand { font-weight: 700; letter-spacing: 2px; }
 .line { word-break: break-word; }
+@media print { html, body { width: ${w - 4}mm; } }
 </style></head><body>${body}</body></html>`
 }
 
 /** Print the tags through an isolated hidden iframe so none of the app chrome ends up on the label. */
-export function printGarmentTags(tags: GarmentTag[]): boolean {
+export function printGarmentTags(tags: GarmentTag[], widthMm: number = 58): boolean {
   if (typeof document === "undefined" || tags.length === 0) return false
   const frame = document.createElement("iframe")
   frame.setAttribute("aria-hidden", "true")
@@ -125,7 +165,7 @@ export function printGarmentTags(tags: GarmentTag[]): boolean {
     return false
   }
   doc.open()
-  doc.write(tagsToHtml(tags))
+  doc.write(tagsToHtml(tags, widthMm))
   doc.close()
   const cleanup = () => window.setTimeout(() => frame.remove(), 1000)
   frame.contentWindow?.addEventListener("afterprint", cleanup)
