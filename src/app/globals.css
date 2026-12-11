@@ -329,3 +329,16 @@ a:focus-visible {
     font-size: 16px; /* no iOS zoom-on-focus */
   }
 }
+
+/* Order details (Store Admin + Super Admin): status row and summary rows on phones. */
+.order-actions-grid {
+  grid-template-columns: 1fr 2fr auto;
+}
+@media (max-width: 640px) {
+  .order-actions-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .order-summary-row {
+    grid-template-columns: 110px minmax(0, 1fr) !important;
+  }
+}

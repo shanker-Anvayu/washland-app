@@ -203,8 +203,8 @@ export default function StoreAdminOrderDetailPage() {
       storeName={storeName}
       onSignOut={handleSignOut}
     >
-      <div style={{ maxWidth: "1050px", margin: "0 auto", display: "grid", gap: "1rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ maxWidth: "1050px", margin: "0 auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "1rem" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem 1rem", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <h1 style={{ margin: 0, color: "#111827" }}>Order Details</h1>
             <p style={{ margin: "0.25rem 0 0", color: "#64748b" }}>
@@ -227,7 +227,7 @@ export default function StoreAdminOrderDetailPage() {
             </Panel>
 
             <Panel title="Store Admin Actions">
-              <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "1fr 2fr auto" }}>
+              <div className="order-actions-grid" style={{ display: "grid", gap: "0.75rem" }}>
                 <select
                   value={nextStatus}
                   onChange={(event) => setNextStatus(event.target.value as OrderStatusValue)}
@@ -308,7 +308,8 @@ export default function StoreAdminOrderDetailPage() {
             </Panel>
 
             <Panel title="Items and Totals">
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", minWidth: "420px", borderCollapse: "collapse" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
                     <Th>Service</Th>
@@ -328,6 +329,7 @@ export default function StoreAdminOrderDetailPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
               <OrderTotals order={order} />
             </Panel>
           </>
@@ -348,9 +350,9 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: "0.5rem", marginBottom: "0.4rem" }}>
+    <div className="order-summary-row" style={{ display: "grid", gridTemplateColumns: "160px minmax(0, 1fr)", gap: "0.5rem", marginBottom: "0.4rem" }}>
       <strong style={{ color: "#334155" }}>{label}</strong>
-      <span style={{ color: "#0f172a" }}>{value}</span>
+      <span style={{ color: "#0f172a", overflowWrap: "anywhere" }}>{value}</span>
     </div>
   )
 }

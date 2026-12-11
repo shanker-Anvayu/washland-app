@@ -192,8 +192,8 @@ export default function WashlandOrderDetailPage() {
 
   return (
     <DashboardLayout userRole={userRole} userName="Washland Admin" userEmail={userEmail} onSignOut={handleSignOut}>
-      <div style={{ maxWidth: "1100px", margin: "0 auto", display: "grid", gap: "1rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ maxWidth: "1100px", margin: "0 auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "1rem" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem 1rem", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: "1.75rem", color: "#111827" }}>Order Details</h1>
             <p style={{ color: "#64748b", marginTop: "0.25rem" }}>
@@ -216,7 +216,7 @@ export default function WashlandOrderDetailPage() {
             </Panel>
 
             <Panel title="Status Control (Override)">
-              <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "1fr 2fr auto" }}>
+              <div className="order-actions-grid" style={{ display: "grid", gap: "0.75rem" }}>
                 <select
                   value={status}
                   onChange={(event) => setStatus(event.target.value as OrderStatusValue)}
@@ -290,7 +290,8 @@ export default function WashlandOrderDetailPage() {
             </Panel>
 
             <Panel title="Items and Totals">
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", minWidth: "420px", borderCollapse: "collapse" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
                     <Th>Service</Th>
@@ -310,6 +311,7 @@ export default function WashlandOrderDetailPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
               <OrderTotals order={order} />
             </Panel>
 
@@ -347,9 +349,9 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: "0.5rem", marginBottom: "0.4rem" }}>
+    <div className="order-summary-row" style={{ display: "grid", gridTemplateColumns: "180px minmax(0, 1fr)", gap: "0.5rem", marginBottom: "0.4rem" }}>
       <strong style={{ color: "#334155" }}>{label}</strong>
-      <span style={{ color: "#0f172a" }}>{value}</span>
+      <span style={{ color: "#0f172a", overflowWrap: "anywhere" }}>{value}</span>
     </div>
   )
 }
