@@ -260,7 +260,7 @@ export default React.memo(function UnifiedSidebar({
   }
 
   return (
-    <div className="sidebar" style={{
+    <div id="admin-sidebar" className="sidebar" style={{
       width: isCollapsed ? '80px' : '280px',
       height: 'calc(100vh - 4.5rem)', // Adjust height to account for header
       backgroundColor: '#f8fafc', // Light gray background

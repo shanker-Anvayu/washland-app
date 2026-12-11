@@ -621,7 +621,7 @@ export default function CreateOrderPos() {
             <NewCustomerModal open={showCreate && !customer} storeId={storeId} defaults={storeLocation} onClose={closeCreate} onCreated={handleCustomerCreated} />
             {/* ---------------------------------------------------------- Top bar */}
             <div style={{ ...card, display: 'grid', gap: '1rem' }}>
-              <div style={{ display: 'grid', gap: '0.9rem', gridTemplateColumns: 'minmax(260px, 2fr) repeat(auto-fit, minmax(150px, 1fr))', alignItems: 'start' }}>
+              <div className="pos-header-grid" style={{ display: 'grid', gap: '0.9rem', alignItems: 'start' }}>
                 {/* Customer selector + quick create */}
                 <div style={{ position: 'relative' }}>
                   <label htmlFor="pos-customer" style={label}>Customer</label>

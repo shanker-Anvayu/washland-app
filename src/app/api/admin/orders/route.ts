@@ -177,43 +177,34 @@ export async function GET(request: NextRequest) {
         prisma.order.count({ where: whereClause })
       ])
 
-      const latestRiderUpdates = await Promise.all(
-        orders.map(async (order) => {
-          const latestRiderUpdate = await prisma.activity.findFirst({
-            where: {
-              type: 'RIDER_STATUS_UPDATE',
-              metadata: {
-                path: ['orderId'],
-                equals: order.id
-              }
-            },
-            orderBy: {
-              createdAt: 'desc'
-            },
+      // Latest rider update per order in ONE query. (One findFirst per order, run in parallel, opened
+      // ~limit+2 simultaneous queries and exhausted the pooled connection limit on cold starts → 500.)
+      const orderIds = orders.map((order) => order.id)
+      const latestIds = orderIds.length
+        ? await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT DISTINCT ON (metadata->>'orderId') id
+            FROM activities
+            WHERE type = 'RIDER_STATUS_UPDATE'::"ActivityType"
+              AND metadata->>'orderId' = ANY(${orderIds}::text[])
+            ORDER BY metadata->>'orderId', "createdAt" DESC`
+        : []
+      const latestActivities = latestIds.length
+        ? await prisma.activity.findMany({
+            where: { id: { in: latestIds.map((row) => row.id) } },
             select: {
               id: true,
               description: true,
               metadata: true,
               createdAt: true,
-              user: {
-                select: {
-                  id: true,
-                  firstName: true,
-                  lastName: true
-                }
-              }
+              user: { select: { id: true, firstName: true, lastName: true } }
             }
           })
-
-          return {
-            orderId: order.id,
-            latestRiderUpdate
-          }
-        })
-      )
-
+        : []
       const latestRiderUpdateByOrderId = new Map(
-        latestRiderUpdates.map((entry) => [entry.orderId, entry.latestRiderUpdate ?? null])
+        latestActivities.map((activity) => [
+          String((activity.metadata as { orderId?: unknown } | null)?.orderId ?? ''),
+          activity
+        ])
       )
 
       const ordersWithRiderUpdates = orders.map((order) => ({

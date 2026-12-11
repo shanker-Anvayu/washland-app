@@ -2,6 +2,7 @@
 
 import { ReactNode, useState } from 'react'
 import DashboardSidebar from './DashboardSidebar'
+import { AdminDrawerBackdrop, AdminMenuButton, useAdminDrawer } from './AdminDrawer'
 
 interface DashboardLayoutProps {
   children: ReactNode
@@ -19,12 +20,14 @@ export default function DashboardLayout({
   onSignOut = () => {} 
 }: DashboardLayoutProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
+  const drawer = useAdminDrawer()
 
   const toggleCollapse = () => {
     setIsCollapsed(!isCollapsed)
   }
   return (
-    <div style={{ 
+    // Below 1024px the sidebar is an off-canvas drawer (globals.css → .admin-shell).
+    <div className="admin-shell" data-drawer-open={drawer.open} style={{ 
       display: 'flex', 
       minHeight: '100vh',
       overflow: 'visible' // Allow tooltips to extend outside
@@ -39,8 +42,10 @@ export default function DashboardLayout({
         onToggleCollapse={toggleCollapse}
       />
       
+      <AdminDrawerBackdrop onClose={() => drawer.setOpen(false)} />
       {/* Main Content */}
-      <div style={{
+      <div className="admin-main" style={{
+        minWidth: 0,
         flex: 1,
         marginLeft: isCollapsed ? '80px' : '280px',
         backgroundColor: '#f9fafb',
@@ -140,7 +145,8 @@ export default function DashboardLayout({
         </div>
         
         {/* Page Content */}
-        <div style={{ padding: '1.5rem' }}>
+        <div className="admin-page" style={{ padding: '1.5rem' }}>
+          <AdminMenuButton open={drawer.open} onToggle={() => drawer.setOpen((v) => !v)} />
           {children}
         </div>
       </div>

@@ -249,3 +249,83 @@ a:focus-visible {
 .grain {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
+
+/* ---------------------------------------------------------------------------
+   Admin portals (StoreAdminLayout / DashboardLayout): below 1024px the fixed
+   sidebar becomes an off-canvas drawer and the content uses the full width.
+   Inline styles on the layout/sidebar set the desktop geometry, hence !important.
+   --------------------------------------------------------------------------- */
+.admin-menu-btn,
+.admin-backdrop {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .admin-shell .admin-main {
+    margin-left: 0 !important;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .admin-shell .admin-page,
+  .admin-shell .admin-main.admin-main--padded {
+    padding: 1rem !important;
+  }
+  .admin-shell .sidebar {
+    width: 280px !important;
+    max-width: 85vw;
+    transform: translateX(-105%);
+    transition: transform 0.25s ease !important;
+    z-index: 60 !important;
+  }
+  .admin-shell[data-drawer-open='true'] .sidebar {
+    transform: none;
+  }
+  .admin-shell[data-drawer-open='true'] .admin-backdrop {
+    display: block;
+    position: fixed;
+    inset: 4.5rem 0 0 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 55;
+  }
+  .admin-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.5rem;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #1e293b;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) {
+  .admin-shell .sidebar {
+    transition: none !important;
+  }
+}
+
+/* Create New Order (POS) header: customer + dates + slots + LIST / PAYMENT.
+   Columns live here (not inline) so phones get a 2-column layout without horizontal scroll. */
+.pos-header-grid {
+  grid-template-columns: minmax(260px, 2fr) repeat(auto-fit, minmax(150px, 1fr));
+}
+@media (max-width: 640px) {
+  .pos-header-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pos-header-grid > :first-child,
+  .pos-header-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+  .pos-header-grid input,
+  .pos-header-grid select {
+    min-width: 0;
+    font-size: 16px; /* no iOS zoom-on-focus */
+  }
+}

@@ -207,7 +207,7 @@ export default function DashboardSidebar({
   }, [activeRoutes])
 
   return (
-    <div className="sidebar" style={{
+    <div id="admin-sidebar" className="sidebar" style={{
       width: isCollapsed ? '100px' : '280px',
       minHeight: 'calc(100vh - 4.5rem)', // Minimum height to account for header
       backgroundColor: '#f8fafc', // Light gray background
